@@ -20,6 +20,7 @@
     <h1 class="header__title" id="project-title">Loading...</h1>
     <p class="header__subtitle">Storyboard</p>
     <div class="header__controls">
+      <button id="share-btn" class="btn btn--secondary" title="Share with client">Share</button>
       <button id="add-shot-btn" class="btn btn--primary">+ Add Shot</button>
       <div class="grid-controls">
         <label>
@@ -94,6 +95,33 @@
           <button type="submit" class="btn btn--primary">Create Project</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Share Modal -->
+  <div id="share-modal" class="modal">
+    <div class="modal__content modal__content--wide">
+      <h2>Share Storyboard</h2>
+      <p class="modal__hint">Create read-only links to share with clients. They can view but not edit.</p>
+
+      <div class="share-create">
+        <input type="text" id="share-name-input" placeholder="Link name (e.g., Client Review)" class="share-name-input">
+        <select id="share-expiry-select" class="share-expiry-select">
+          <option value="">No expiry</option>
+          <option value="1">1 day</option>
+          <option value="7">7 days</option>
+          <option value="30">30 days</option>
+        </select>
+        <button id="create-share-btn" class="btn btn--primary">Create Link</button>
+      </div>
+
+      <div id="share-list" class="share-list">
+        <!-- Share links will be rendered here -->
+      </div>
+
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="close-share-btn">Close</button>
+      </div>
     </div>
   </div>
 

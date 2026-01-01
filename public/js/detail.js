@@ -6,6 +6,7 @@
 let shotData = null;
 let storyboardData = null;
 let shotId = null;
+let shareToken = null; // null = admin mode, string = read-only share mode
 
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];

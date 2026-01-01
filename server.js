@@ -29,8 +29,190 @@ function getStoryboardFile() {
   return path.join(getProjectDir(), 'storyboard-data.json');
 }
 
+function getSharesFile() {
+  return path.join(getProjectDir(), 'shares.json');
+}
+
+// ============ SHARE TOKEN HELPERS ============
+
+// Generate a 16-character share token
+function generateShareToken() {
+  return crypto.randomBytes(8).toString('hex');
+}
+
+// Read shares for current project
+async function readShares() {
+  try {
+    const data = await fs.readFile(getSharesFile(), 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return { shares: [] };
+  }
+}
+
+// Write shares for current project
+async function writeShares(data) {
+  await fs.writeFile(getSharesFile(), JSON.stringify(data, null, 2));
+}
+
+// Find project by share token (searches all projects)
+async function findProjectByToken(token) {
+  try {
+    const entries = await fs.readdir(PROJECTS_DIR, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+
+      const sharesFile = path.join(PROJECTS_DIR, entry.name, 'shares.json');
+      try {
+        const data = await fs.readFile(sharesFile, 'utf-8');
+        const shares = JSON.parse(data);
+        const share = shares.shares.find(s => s.token === token);
+        if (share) {
+          // Check expiry if set
+          if (share.expiresAt && new Date(share.expiresAt) < new Date()) {
+            continue; // Token expired
+          }
+          return { project: entry.name, share };
+        }
+      } catch {
+        // No shares file or invalid JSON, continue
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 // Middleware
 app.use(express.json());
+
+// ============ READ-ONLY SHARE ROUTE ============
+
+// Serve read-only view for share links
+app.get('/share/:token', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).send(`
+      <!DOCTYPE html>
+      <html><head><title>Not Found</title></head>
+      <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+        <h1>Link Not Found</h1>
+        <p>This share link is invalid or has expired.</p>
+      </body></html>
+    `);
+  }
+
+  // Serve the main page with a flag indicating read-only mode
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// API endpoint to check share token and get project info
+app.get('/api/share/:token', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).json({ error: 'Invalid or expired share link' });
+  }
+
+  res.json({
+    project: result.project,
+    shareName: result.share.name,
+    readOnly: true
+  });
+});
+
+// Read-only storyboard endpoint for share views
+app.get('/api/share/:token/storyboard', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).json({ error: 'Invalid or expired share link' });
+  }
+
+  try {
+    const storyboardFile = path.join(PROJECTS_DIR, result.project, 'storyboard-data.json');
+    const data = await fs.readFile(storyboardFile, 'utf-8');
+    res.json(JSON.parse(data));
+  } catch (err) {
+    console.error('Error reading shared storyboard:', err);
+    res.status(500).json({ error: 'Failed to load storyboard' });
+  }
+});
+
+// Read-only shot details for share views
+app.get('/api/share/:token/shots/:id', async (req, res) => {
+  const { token, id } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).json({ error: 'Invalid or expired share link' });
+  }
+
+  try {
+    const storyboardFile = path.join(PROJECTS_DIR, result.project, 'storyboard-data.json');
+    const data = await fs.readFile(storyboardFile, 'utf-8');
+    const storyboard = JSON.parse(data);
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotsDir = path.join(PROJECTS_DIR, result.project, 'shots');
+    const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
+    const shotDir = path.join(shotsDir, folderName);
+
+    // Get files
+    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const videoExtensions = ['.mp4', '.webm', '.mov'];
+
+    const images = await getFilesInDir(path.join(shotDir, 'images'), imageExtensions);
+    const videos = await getFilesInDir(path.join(shotDir, 'videos'), videoExtensions);
+
+    // Read prompts and notes
+    let prompts = '';
+    let notes = '';
+
+    try {
+      prompts = await fs.readFile(path.join(shotDir, 'prompts.md'), 'utf-8');
+    } catch {}
+
+    try {
+      notes = await fs.readFile(path.join(shotDir, 'notes.md'), 'utf-8');
+    } catch {}
+
+    res.json({
+      ...card,
+      folderName,
+      images: images.map(f => `shots/${folderName}/images/${f}`),
+      videos: videos.map(f => `shots/${folderName}/videos/${f}`),
+      prompts,
+      notes
+    });
+  } catch (err) {
+    console.error('Error getting shared shot:', err);
+    res.status(500).json({ error: 'Failed to get shot details' });
+  }
+});
+
+// Serve shots from shared projects (for thumbnails/images in read-only view)
+app.use('/share/:token/shots', async (req, res, next) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).send('Not found');
+  }
+
+  const shotsDir = path.join(PROJECTS_DIR, result.project, 'shots');
+  express.static(shotsDir)(req, res, next);
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Dynamic shots static serving (re-evaluated per request)
@@ -342,6 +524,71 @@ app.put('/api/projects/active', async (req, res) => {
   } catch (err) {
     console.error('Error switching project:', err);
     res.status(500).json({ error: 'Failed to switch project' });
+  }
+});
+
+// ============ SHARE MANAGEMENT ============
+
+// GET /api/shares - List all share links for current project
+app.get('/api/shares', async (req, res) => {
+  try {
+    const shares = await readShares();
+    res.json(shares.shares);
+  } catch (err) {
+    console.error('Error listing shares:', err);
+    res.status(500).json({ error: 'Failed to list shares' });
+  }
+});
+
+// POST /api/shares - Create a new share link
+app.post('/api/shares', async (req, res) => {
+  try {
+    const { name, expiresInDays } = req.body;
+
+    const token = generateShareToken();
+    const share = {
+      token,
+      name: name || `Share ${new Date().toLocaleDateString()}`,
+      createdAt: new Date().toISOString(),
+      expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString() : null
+    };
+
+    const shares = await readShares();
+    shares.shares.push(share);
+    await writeShares(shares);
+
+    console.log(`  Created share link: ${share.name} (${token})`);
+
+    res.json({
+      ...share,
+      url: `/share/${token}`
+    });
+  } catch (err) {
+    console.error('Error creating share:', err);
+    res.status(500).json({ error: 'Failed to create share link' });
+  }
+});
+
+// DELETE /api/shares/:token - Revoke a share link
+app.delete('/api/shares/:token', async (req, res) => {
+  try {
+    const { token } = req.params;
+    const shares = await readShares();
+
+    const index = shares.shares.findIndex(s => s.token === token);
+    if (index === -1) {
+      return res.status(404).json({ error: 'Share link not found' });
+    }
+
+    shares.shares.splice(index, 1);
+    await writeShares(shares);
+
+    console.log(`  Revoked share link: ${token}`);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error revoking share:', err);
+    res.status(500).json({ error: 'Failed to revoke share link' });
   }
 });
 

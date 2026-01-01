@@ -206,6 +206,83 @@ const API = {
       throw new Error(error.error || 'Failed to upload files');
     }
     return response.json();
+  },
+
+  // ============ SHARE ENDPOINTS ============
+
+  /**
+   * Get all share links for current project
+   */
+  async getShares() {
+    const response = await fetch('/api/shares');
+    if (!response.ok) {
+      throw new Error('Failed to fetch shares');
+    }
+    return response.json();
+  },
+
+  /**
+   * Create a new share link
+   */
+  async createShare(name, expiresInDays = null) {
+    const response = await fetch('/api/shares', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, expiresInDays })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to create share link');
+    }
+    return response.json();
+  },
+
+  /**
+   * Revoke a share link
+   */
+  async revokeShare(token) {
+    const response = await fetch(`/api/shares/${encodeURIComponent(token)}`, {
+      method: 'DELETE'
+    });
+    if (!response.ok) {
+      throw new Error('Failed to revoke share link');
+    }
+    return response.json();
+  },
+
+  /**
+   * Check if current page is a share view and get share info
+   */
+  async checkShareMode() {
+    const match = window.location.pathname.match(/^\/share\/([a-f0-9]+)$/);
+    if (!match) return null;
+
+    const token = match[1];
+    const response = await fetch(`/api/share/${token}`);
+    if (!response.ok) return null;
+
+    return { token, ...(await response.json()) };
+  },
+
+  /**
+   * Get storyboard for a share token
+   */
+  async getSharedStoryboard(token) {
+    const response = await fetch(`/api/share/${token}/storyboard`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch shared storyboard');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get shot details for a share token
+   */
+  async getSharedShot(token, id) {
+    const response = await fetch(`/api/share/${token}/shots/${encodeURIComponent(id)}`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch shared shot');
+    }
+    return response.json();
   }
 };
 

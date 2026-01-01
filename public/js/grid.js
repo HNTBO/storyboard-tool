@@ -7,6 +7,7 @@ let storyboardData = null;
 let sortableInstance = null;
 let deleteTargetId = null;
 let activeProject = null;
+let shareMode = null; // null = admin mode, object = read-only share info
 
 // DOM Elements
 const grid = document.getElementById('storyboard-grid');
@@ -35,6 +36,15 @@ const newProjectForm = document.getElementById('new-project-form');
 const projectNameInput = document.getElementById('project-name-input');
 const cancelProjectBtn = document.getElementById('cancel-project-btn');
 
+// Share elements
+const shareBtn = document.getElementById('share-btn');
+const shareModal = document.getElementById('share-modal');
+const shareNameInput = document.getElementById('share-name-input');
+const shareExpirySelect = document.getElementById('share-expiry-select');
+const createShareBtn = document.getElementById('create-share-btn');
+const shareList = document.getElementById('share-list');
+const closeShareBtn = document.getElementById('close-share-btn');
+
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
 
@@ -48,14 +58,31 @@ async function init() {
   try {
     Loading.show();
 
-    // Load projects first
-    await loadProjects();
+    // Check if this is a share view
+    shareMode = await API.checkShareMode();
 
-    // Then load storyboard for active project
-    storyboardData = await API.getStoryboard();
+    if (shareMode) {
+      // Read-only share mode
+      document.body.classList.add('read-only-mode');
+      addReadOnlyBanner();
+
+      projectTitle.textContent = shareMode.project;
+      document.title = `${shareMode.project} - Storyboard (View Only)`;
+
+      storyboardData = await API.getSharedStoryboard(shareMode.token);
+    } else {
+      // Admin mode - load projects first
+      await loadProjects();
+      storyboardData = await API.getStoryboard();
+    }
+
     applyGridConfig();
     renderGrid();
-    initSortable();
+
+    if (!shareMode) {
+      initSortable();
+    }
+
     bindEvents();
   } catch (err) {
     console.error('Failed to initialize:', err);
@@ -63,6 +90,16 @@ async function init() {
   } finally {
     Loading.hide();
   }
+}
+
+/**
+ * Add read-only banner for share views
+ */
+function addReadOnlyBanner() {
+  const banner = document.createElement('div');
+  banner.className = 'read-only-banner';
+  banner.innerHTML = `Viewing: ${shareMode.shareName} (Read-only)`;
+  document.body.insertBefore(banner, document.body.firstChild);
 }
 
 /**
@@ -268,6 +305,12 @@ function createCardElement(card, position) {
   el.addEventListener('click', (e) => {
     // Don't navigate if clicking action buttons
     if (e.target.closest('[data-action]')) return;
+
+    // In share mode, just navigate without edit options
+    if (shareMode) {
+      window.location.href = `detail.html?shot=${encodeURIComponent(card.id)}&share=${shareMode.token}`;
+      return;
+    }
 
     // Ctrl+click to edit title inline
     if (e.ctrlKey || e.metaKey) {
@@ -635,10 +678,136 @@ async function removeSlot() {
   }
 }
 
+// ============ SHARE MODAL FUNCTIONS ============
+
+/**
+ * Open share modal
+ */
+async function openShareModal() {
+  shareNameInput.value = '';
+  shareExpirySelect.value = '';
+  shareModal.classList.add('active');
+  await loadShareList();
+}
+
+/**
+ * Close share modal
+ */
+function closeShareModal() {
+  shareModal.classList.remove('active');
+}
+
+/**
+ * Load and render share links
+ */
+async function loadShareList() {
+  try {
+    const shares = await API.getShares();
+    renderShareList(shares);
+  } catch (err) {
+    console.error('Failed to load shares:', err);
+    shareList.innerHTML = '<div class="share-list__empty">Failed to load share links</div>';
+  }
+}
+
+/**
+ * Render share links list
+ */
+function renderShareList(shares) {
+  if (shares.length === 0) {
+    shareList.innerHTML = '<div class="share-list__empty">No share links yet. Create one above.</div>';
+    return;
+  }
+
+  const baseUrl = window.location.origin;
+
+  shareList.innerHTML = shares.map(share => {
+    const createdDate = new Date(share.createdAt).toLocaleDateString();
+    const expiryText = share.expiresAt
+      ? `Expires: ${new Date(share.expiresAt).toLocaleDateString()}`
+      : 'No expiry';
+
+    const fullUrl = `${baseUrl}/share/${share.token}`;
+
+    return `
+      <div class="share-item" data-token="${share.token}">
+        <div class="share-item__info">
+          <div class="share-item__name">${share.name}</div>
+          <div class="share-item__meta">Created: ${createdDate} | ${expiryText}</div>
+        </div>
+        <div class="share-item__url" title="Click to copy">${fullUrl}</div>
+        <div class="share-item__actions">
+          <button class="share-item__btn" data-action="copy" title="Copy link">Copy</button>
+          <button class="share-item__btn share-item__btn--revoke" data-action="revoke" title="Revoke link">Revoke</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Add event listeners
+  shareList.querySelectorAll('.share-item').forEach(item => {
+    const token = item.dataset.token;
+    const fullUrl = `${baseUrl}/share/${token}`;
+
+    // Copy on URL click
+    item.querySelector('.share-item__url').addEventListener('click', () => {
+      navigator.clipboard.writeText(fullUrl);
+      Toast.success('Link copied!');
+    });
+
+    // Copy button
+    item.querySelector('[data-action="copy"]').addEventListener('click', () => {
+      navigator.clipboard.writeText(fullUrl);
+      Toast.success('Link copied!');
+    });
+
+    // Revoke button
+    item.querySelector('[data-action="revoke"]').addEventListener('click', async () => {
+      if (confirm('Revoke this share link? Anyone with this link will lose access.')) {
+        try {
+          await API.revokeShare(token);
+          Toast.success('Link revoked');
+          await loadShareList();
+        } catch (err) {
+          console.error('Failed to revoke:', err);
+          Toast.error('Failed to revoke link');
+        }
+      }
+    });
+  });
+}
+
+/**
+ * Create a new share link
+ */
+async function handleCreateShare() {
+  const name = shareNameInput.value.trim() || `Share ${new Date().toLocaleDateString()}`;
+  const expiresInDays = shareExpirySelect.value ? parseInt(shareExpirySelect.value) : null;
+
+  try {
+    const share = await API.createShare(name, expiresInDays);
+    const fullUrl = `${window.location.origin}${share.url}`;
+
+    // Copy to clipboard
+    await navigator.clipboard.writeText(fullUrl);
+    Toast.success('Link created and copied!');
+
+    shareNameInput.value = '';
+    shareExpirySelect.value = '';
+    await loadShareList();
+  } catch (err) {
+    console.error('Failed to create share:', err);
+    Toast.error('Failed to create share link');
+  }
+}
+
 /**
  * Bind event listeners
  */
 function bindEvents() {
+  // Skip admin-only bindings in share mode
+  if (shareMode) return;
+
   // Project switching
   projectSelect.addEventListener('change', (e) => switchProject(e.target.value));
   newProjectBtn.addEventListener('click', openNewProjectModal);
@@ -660,6 +829,11 @@ function bindEvents() {
   addSlotBtn.addEventListener('click', addSlot);
   removeSlotBtn.addEventListener('click', removeSlot);
 
+  // Share modal
+  shareBtn.addEventListener('click', openShareModal);
+  closeShareBtn.addEventListener('click', closeShareModal);
+  createShareBtn.addEventListener('click', handleCreateShare);
+
   // Close modals on backdrop click
   addShotModal.addEventListener('click', (e) => {
     if (e.target === addShotModal) closeAddModal();
@@ -670,6 +844,9 @@ function bindEvents() {
   newProjectModal.addEventListener('click', (e) => {
     if (e.target === newProjectModal) closeNewProjectModal();
   });
+  shareModal.addEventListener('click', (e) => {
+    if (e.target === shareModal) closeShareModal();
+  });
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
@@ -677,6 +854,7 @@ function bindEvents() {
       closeAddModal();
       closeDeleteModal();
       closeNewProjectModal();
+      closeShareModal();
     }
   });
 }
