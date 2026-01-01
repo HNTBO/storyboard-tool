@@ -283,6 +283,71 @@ const API = {
       throw new Error('Failed to fetch shared shot');
     }
     return response.json();
+  },
+
+  // ============ SNAPSHOT ENDPOINTS ============
+
+  /**
+   * Get all snapshots for current project
+   */
+  async getSnapshots() {
+    const response = await fetch('/api/snapshots');
+    if (!response.ok) {
+      throw new Error('Failed to fetch snapshots');
+    }
+    return response.json();
+  },
+
+  /**
+   * Create a new snapshot
+   */
+  async createSnapshot(name, notes = '') {
+    const response = await fetch('/api/snapshots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, notes })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to create snapshot');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get a specific snapshot
+   */
+  async getSnapshot(id) {
+    const response = await fetch(`/api/snapshots/${encodeURIComponent(id)}`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch snapshot');
+    }
+    return response.json();
+  },
+
+  /**
+   * Restore a snapshot
+   */
+  async restoreSnapshot(id) {
+    const response = await fetch(`/api/snapshots/${encodeURIComponent(id)}/restore`, {
+      method: 'POST'
+    });
+    if (!response.ok) {
+      throw new Error('Failed to restore snapshot');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete a snapshot
+   */
+  async deleteSnapshot(id) {
+    const response = await fetch(`/api/snapshots/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+    if (!response.ok) {
+      throw new Error('Failed to delete snapshot');
+    }
+    return response.json();
   }
 };
 

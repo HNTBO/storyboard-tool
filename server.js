@@ -592,6 +592,192 @@ app.delete('/api/shares/:token', async (req, res) => {
   }
 });
 
+// ============ SNAPSHOT MANAGEMENT ============
+
+function getSnapshotsDir() {
+  return path.join(getProjectDir(), 'snapshots');
+}
+
+// Generate snapshot ID (timestamp-based)
+function generateSnapshotId() {
+  return Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+}
+
+// List all snapshots for current project
+async function listSnapshots() {
+  const snapshotsDir = getSnapshotsDir();
+  try {
+    await fs.mkdir(snapshotsDir, { recursive: true });
+    const files = await fs.readdir(snapshotsDir);
+    const snapshots = [];
+
+    for (const file of files) {
+      if (file.endsWith('.json')) {
+        try {
+          const content = await fs.readFile(path.join(snapshotsDir, file), 'utf-8');
+          const snapshot = JSON.parse(content);
+          snapshots.push({
+            id: snapshot.id,
+            name: snapshot.name,
+            notes: snapshot.notes,
+            createdAt: snapshot.createdAt,
+            cardCount: snapshot.storyboard?.cards?.length || 0
+          });
+        } catch {
+          // Skip invalid files
+        }
+      }
+    }
+
+    // Sort by creation date, newest first
+    snapshots.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    return snapshots;
+  } catch {
+    return [];
+  }
+}
+
+// GET /api/snapshots - List all snapshots
+app.get('/api/snapshots', async (req, res) => {
+  try {
+    const snapshots = await listSnapshots();
+    res.json(snapshots);
+  } catch (err) {
+    console.error('Error listing snapshots:', err);
+    res.status(500).json({ error: 'Failed to list snapshots' });
+  }
+});
+
+// POST /api/snapshots - Create a new snapshot
+app.post('/api/snapshots', async (req, res) => {
+  try {
+    const { name, notes } = req.body;
+    const snapshotsDir = getSnapshotsDir();
+
+    // Ensure snapshots directory exists
+    await fs.mkdir(snapshotsDir, { recursive: true });
+
+    // Read current storyboard
+    const storyboard = await readStoryboard();
+
+    // Create snapshot
+    const id = generateSnapshotId();
+    const snapshot = {
+      id,
+      name: name || `Snapshot ${new Date().toLocaleString()}`,
+      notes: notes || '',
+      createdAt: new Date().toISOString(),
+      storyboard
+    };
+
+    // Save snapshot
+    await fs.writeFile(
+      path.join(snapshotsDir, `${id}.json`),
+      JSON.stringify(snapshot, null, 2)
+    );
+
+    console.log(`  Created snapshot: ${snapshot.name}`);
+
+    res.json({
+      id: snapshot.id,
+      name: snapshot.name,
+      notes: snapshot.notes,
+      createdAt: snapshot.createdAt,
+      cardCount: storyboard.cards?.length || 0
+    });
+  } catch (err) {
+    console.error('Error creating snapshot:', err);
+    res.status(500).json({ error: 'Failed to create snapshot' });
+  }
+});
+
+// GET /api/snapshots/:id - Get a specific snapshot
+app.get('/api/snapshots/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const snapshotPath = path.join(getSnapshotsDir(), `${id}.json`);
+
+    const content = await fs.readFile(snapshotPath, 'utf-8');
+    const snapshot = JSON.parse(content);
+
+    res.json(snapshot);
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      return res.status(404).json({ error: 'Snapshot not found' });
+    }
+    console.error('Error reading snapshot:', err);
+    res.status(500).json({ error: 'Failed to read snapshot' });
+  }
+});
+
+// POST /api/snapshots/:id/restore - Restore a snapshot
+app.post('/api/snapshots/:id/restore', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const snapshotPath = path.join(getSnapshotsDir(), `${id}.json`);
+
+    // Read snapshot
+    const content = await fs.readFile(snapshotPath, 'utf-8');
+    const snapshot = JSON.parse(content);
+
+    if (!snapshot.storyboard) {
+      return res.status(400).json({ error: 'Invalid snapshot: no storyboard data' });
+    }
+
+    // Save current state as auto-backup before restore
+    const currentStoryboard = await readStoryboard();
+    const backupId = generateSnapshotId();
+    const backup = {
+      id: backupId,
+      name: `Auto-backup before restore`,
+      notes: `Automatically created before restoring "${snapshot.name}"`,
+      createdAt: new Date().toISOString(),
+      storyboard: currentStoryboard
+    };
+    await fs.writeFile(
+      path.join(getSnapshotsDir(), `${backupId}.json`),
+      JSON.stringify(backup, null, 2)
+    );
+
+    // Restore the snapshot
+    await writeStoryboard(snapshot.storyboard);
+
+    console.log(`  Restored snapshot: ${snapshot.name}`);
+
+    res.json({
+      success: true,
+      restoredFrom: snapshot.name,
+      backupId: backupId
+    });
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      return res.status(404).json({ error: 'Snapshot not found' });
+    }
+    console.error('Error restoring snapshot:', err);
+    res.status(500).json({ error: 'Failed to restore snapshot' });
+  }
+});
+
+// DELETE /api/snapshots/:id - Delete a snapshot
+app.delete('/api/snapshots/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const snapshotPath = path.join(getSnapshotsDir(), `${id}.json`);
+
+    await fs.unlink(snapshotPath);
+
+    console.log(`  Deleted snapshot: ${id}`);
+
+    res.json({ success: true });
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      return res.status(404).json({ error: 'Snapshot not found' });
+    }
+    console.error('Error deleting snapshot:', err);
+    res.status(500).json({ error: 'Failed to delete snapshot' });
+  }
+});
+
 // ============ STORYBOARD ENDPOINTS ============
 
 // GET /api/storyboard - Fetch all storyboard data

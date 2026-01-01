@@ -1,14 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Storyboard Tool</title>
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="/css/styles.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap"
+    rel="stylesheet">
 </head>
+
 <body>
   <header class="header">
     <div class="header__project">
@@ -20,6 +24,7 @@
     <h1 class="header__title" id="project-title">Loading...</h1>
     <p class="header__subtitle">Storyboard</p>
     <div class="header__controls">
+      <button id="snapshots-btn" class="btn btn--secondary" title="Save/restore versions">Snapshots</button>
       <button id="share-btn" class="btn btn--secondary" title="Share with client">Share</button>
       <button id="add-shot-btn" class="btn btn--primary">+ Add Shot</button>
       <div class="grid-controls">
@@ -125,6 +130,28 @@
     </div>
   </div>
 
+  <!-- Snapshots Modal -->
+  <div id="snapshots-modal" class="modal">
+    <div class="modal__content modal__content--wide">
+      <h2>Snapshots</h2>
+      <p class="modal__hint">Save the current state of your storyboard. Restore to revert to a previous version.</p>
+
+      <div class="snapshot-create">
+        <input type="text" id="snapshot-name-input" placeholder="Snapshot name (e.g., Client V2)"
+          class="snapshot-name-input">
+        <button id="create-snapshot-btn" class="btn btn--primary">Save Snapshot</button>
+      </div>
+
+      <div id="snapshot-list" class="snapshot-list">
+        <!-- Snapshots will be rendered here -->
+      </div>
+
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="close-snapshots-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Loading overlay -->
   <div id="loading" class="loading">
     <div class="loading__spinner"></div>
@@ -134,7 +161,8 @@
   <div id="toast-container" class="toast-container"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/grid.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/grid.js"></script>
 </body>
+
 </html>

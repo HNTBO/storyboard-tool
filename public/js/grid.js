@@ -45,6 +45,14 @@ const createShareBtn = document.getElementById('create-share-btn');
 const shareList = document.getElementById('share-list');
 const closeShareBtn = document.getElementById('close-share-btn');
 
+// Snapshot elements
+const snapshotsBtn = document.getElementById('snapshots-btn');
+const snapshotsModal = document.getElementById('snapshots-modal');
+const snapshotNameInput = document.getElementById('snapshot-name-input');
+const createSnapshotBtn = document.getElementById('create-snapshot-btn');
+const snapshotList = document.getElementById('snapshot-list');
+const closeSnapshotsBtn = document.getElementById('close-snapshots-btn');
+
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
 
@@ -100,6 +108,16 @@ function addReadOnlyBanner() {
   banner.className = 'read-only-banner';
   banner.innerHTML = `Viewing: ${shareMode.shareName} (Read-only)`;
   document.body.insertBefore(banner, document.body.firstChild);
+}
+
+/**
+ * Get asset path with share prefix if in share mode
+ */
+function getAssetPath(relativePath) {
+  if (shareMode) {
+    return `/share/${shareMode.token}/${relativePath}`;
+  }
+  return `/${relativePath}`;
 }
 
 /**
@@ -277,7 +295,7 @@ function createCardElement(card, position) {
   // Determine thumbnail
   let thumbnailHtml = '';
   if (card.thumbnailPath) {
-    thumbnailHtml = `<img class="card__thumbnail" src="/${card.thumbnailPath}" alt="${card.title}" loading="lazy">`;
+    thumbnailHtml = `<img class="card__thumbnail" src="${getAssetPath(card.thumbnailPath)}" alt="${card.title}" loading="lazy">`;
   }
 
   // Status label
@@ -308,7 +326,7 @@ function createCardElement(card, position) {
 
     // In share mode, just navigate without edit options
     if (shareMode) {
-      window.location.href = `detail.html?shot=${encodeURIComponent(card.id)}&share=${shareMode.token}`;
+      window.location.href = `/detail.html?shot=${encodeURIComponent(card.id)}&share=${shareMode.token}`;
       return;
     }
 
@@ -801,6 +819,125 @@ async function handleCreateShare() {
   }
 }
 
+// ============ SNAPSHOT MODAL FUNCTIONS ============
+
+/**
+ * Open snapshots modal
+ */
+async function openSnapshotsModal() {
+  snapshotNameInput.value = '';
+  snapshotsModal.classList.add('active');
+  await loadSnapshotList();
+}
+
+/**
+ * Close snapshots modal
+ */
+function closeSnapshotsModal() {
+  snapshotsModal.classList.remove('active');
+}
+
+/**
+ * Load and render snapshots
+ */
+async function loadSnapshotList() {
+  try {
+    const snapshots = await API.getSnapshots();
+    renderSnapshotList(snapshots);
+  } catch (err) {
+    console.error('Failed to load snapshots:', err);
+    snapshotList.innerHTML = '<div class="snapshot-list__empty">Failed to load snapshots</div>';
+  }
+}
+
+/**
+ * Render snapshots list
+ */
+function renderSnapshotList(snapshots) {
+  if (snapshots.length === 0) {
+    snapshotList.innerHTML = '<div class="snapshot-list__empty">No snapshots yet. Create one above.</div>';
+    return;
+  }
+
+  snapshotList.innerHTML = snapshots.map(snapshot => {
+    const createdDate = new Date(snapshot.createdAt).toLocaleString();
+    const cardCount = snapshot.cardCount || 0;
+
+    return `
+      <div class="snapshot-item" data-id="${snapshot.id}">
+        <div class="snapshot-item__info">
+          <div class="snapshot-item__name">${snapshot.name}</div>
+          <div class="snapshot-item__meta">${createdDate} • ${cardCount} shots</div>
+        </div>
+        <div class="snapshot-item__actions">
+          <button class="snapshot-item__btn snapshot-item__btn--restore" data-action="restore" title="Restore this snapshot">Restore</button>
+          <button class="snapshot-item__btn snapshot-item__btn--delete" data-action="delete" title="Delete this snapshot">Delete</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Add event listeners
+  snapshotList.querySelectorAll('.snapshot-item').forEach(item => {
+    const id = item.dataset.id;
+
+    // Restore button
+    item.querySelector('[data-action="restore"]').addEventListener('click', async () => {
+      if (confirm('Restore this snapshot? Current storyboard will be replaced.')) {
+        try {
+          Loading.show();
+          await API.restoreSnapshot(id);
+          storyboardData = await API.getStoryboard();
+          applyGridConfig();
+          renderGrid();
+          initSortable();
+          closeSnapshotsModal();
+          Toast.success('Snapshot restored');
+        } catch (err) {
+          console.error('Failed to restore:', err);
+          Toast.error('Failed to restore snapshot');
+        } finally {
+          Loading.hide();
+        }
+      }
+    });
+
+    // Delete button
+    item.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+      if (confirm('Delete this snapshot? This cannot be undone.')) {
+        try {
+          await API.deleteSnapshot(id);
+          Toast.success('Snapshot deleted');
+          await loadSnapshotList();
+        } catch (err) {
+          console.error('Failed to delete:', err);
+          Toast.error('Failed to delete snapshot');
+        }
+      }
+    });
+  });
+}
+
+/**
+ * Create a new snapshot
+ */
+async function handleCreateSnapshot() {
+  const name = snapshotNameInput.value.trim() || `Snapshot ${new Date().toLocaleDateString()}`;
+
+  try {
+    Loading.show();
+    await API.createSnapshot(name);
+    snapshotNameInput.value = '';
+    await loadSnapshotList();
+    Toast.success('Snapshot created');
+  } catch (err) {
+    console.error('Failed to create snapshot:', err);
+    Toast.error('Failed to create snapshot');
+  } finally {
+    Loading.hide();
+  }
+}
+
 /**
  * Bind event listeners
  */
@@ -834,6 +971,11 @@ function bindEvents() {
   closeShareBtn.addEventListener('click', closeShareModal);
   createShareBtn.addEventListener('click', handleCreateShare);
 
+  // Snapshot modal
+  snapshotsBtn.addEventListener('click', openSnapshotsModal);
+  closeSnapshotsBtn.addEventListener('click', closeSnapshotsModal);
+  createSnapshotBtn.addEventListener('click', handleCreateSnapshot);
+
   // Close modals on backdrop click
   addShotModal.addEventListener('click', (e) => {
     if (e.target === addShotModal) closeAddModal();
@@ -847,6 +989,9 @@ function bindEvents() {
   shareModal.addEventListener('click', (e) => {
     if (e.target === shareModal) closeShareModal();
   });
+  snapshotsModal.addEventListener('click', (e) => {
+    if (e.target === snapshotsModal) closeSnapshotsModal();
+  });
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
@@ -855,6 +1000,7 @@ function bindEvents() {
       closeDeleteModal();
       closeNewProjectModal();
       closeShareModal();
+      closeSnapshotsModal();
     }
   });
 }

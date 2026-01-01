@@ -35,15 +35,27 @@ let promptsSaveTimer = null;
 let notesSaveTimer = null;
 
 /**
+ * Get asset path with share prefix if in share mode
+ * Converts "shots/xxx/images/file.png" to "/share/token/shots/xxx/images/file.png" or "/shots/xxx/images/file.png"
+ */
+function getAssetPath(relativePath) {
+  if (shareToken) {
+    return `/share/${shareToken}/${relativePath}`;
+  }
+  return `/${relativePath}`;
+}
+
+/**
  * Initialize the detail page
  */
 async function init() {
   Toast.init();
   Loading.init();
 
-  // Get shot ID from URL
+  // Get shot ID and share token from URL
   const params = new URLSearchParams(window.location.search);
   shotId = params.get('shot');
+  shareToken = params.get('share');
 
   if (!shotId) {
     Toast.error('No shot specified');
@@ -54,11 +66,27 @@ async function init() {
   try {
     Loading.show();
 
-    // Load both shot details and storyboard data
-    [shotData, storyboardData] = await Promise.all([
-      API.getShot(shotId),
-      API.getStoryboard()
-    ]);
+    if (shareToken) {
+      // Read-only share mode
+      document.body.classList.add('read-only-mode');
+      addReadOnlyBanner();
+
+      // Load shot data using share API
+      shotData = await API.getSharedShot(shareToken, shotId);
+      storyboardData = await API.getSharedStoryboard(shareToken);
+
+      // Update back link to include share token
+      const backLink = document.querySelector('.detail-header__back');
+      if (backLink) {
+        backLink.href = `/share/${shareToken}`;
+      }
+    } else {
+      // Admin mode - load both shot details and storyboard data
+      [shotData, storyboardData] = await Promise.all([
+        API.getShot(shotId),
+        API.getStoryboard()
+      ]);
+    }
 
     renderHeader();
     renderImages();
@@ -69,10 +97,21 @@ async function init() {
   } catch (err) {
     console.error('Failed to load shot:', err);
     Toast.error('Failed to load shot details');
-    setTimeout(() => window.location.href = 'index.html', 1500);
+    const redirectUrl = shareToken ? `/share/${shareToken}` : 'index.html';
+    setTimeout(() => window.location.href = redirectUrl, 1500);
   } finally {
     Loading.hide();
   }
+}
+
+/**
+ * Add read-only banner for share views
+ */
+function addReadOnlyBanner() {
+  const banner = document.createElement('div');
+  banner.className = 'read-only-banner';
+  banner.textContent = 'Viewing in read-only mode';
+  document.body.insertBefore(banner, document.body.firstChild);
 }
 
 /**
@@ -112,7 +151,7 @@ function renderImages() {
     const isSelected = shotData.thumbnailPath === imgPath;
     return `
       <div class="gallery__item ${isSelected ? 'selected' : ''}" data-path="${imgPath}" data-type="image">
-        <img src="/${imgPath}" alt="Shot image" loading="lazy">
+        <img src="${getAssetPath(imgPath)}" alt="Shot image" loading="lazy">
       </div>
     `;
   }).join('');
@@ -131,7 +170,7 @@ function renderVideos() {
 
   videosGallery.innerHTML = shotData.videos.map(vidPath => `
     <div class="gallery__item" data-path="${vidPath}" data-type="video">
-      <video src="/${vidPath}" preload="metadata"></video>
+      <video src="${getAssetPath(vidPath)}" preload="metadata"></video>
     </div>
   `).join('');
 }
@@ -317,7 +356,7 @@ function cancelTitleEdit() {
  * Open lightbox for image
  */
 function openLightbox(imagePath) {
-  lightboxImage.src = '/' + imagePath;
+  lightboxImage.src = getAssetPath(imagePath);
   lightbox.classList.add('active');
 }
 
@@ -476,9 +515,56 @@ function rebindVideoEvents() {
 }
 
 /**
+ * Bind read-only events for share mode (view-only interactions)
+ */
+function bindReadOnlyEvents() {
+  // Image gallery clicks - just open lightbox
+  imagesGallery.addEventListener('click', (e) => {
+    const item = e.target.closest('.gallery__item');
+    if (!item) return;
+    openLightbox(item.dataset.path);
+  });
+
+  // Video gallery clicks - play video
+  videosGallery.addEventListener('click', (e) => {
+    const item = e.target.closest('.gallery__item');
+    if (!item) return;
+
+    const video = item.querySelector('video');
+    if (video) {
+      if (video.paused) {
+        video.play();
+      } else {
+        video.pause();
+      }
+    }
+  });
+
+  // Lightbox close
+  lightbox.addEventListener('click', (e) => {
+    if (e.target === lightbox) {
+      closeLightbox();
+    }
+  });
+
+  // Escape to close lightbox
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeLightbox();
+    }
+  });
+}
+
+/**
  * Bind event listeners
  */
 function bindEvents() {
+  // In share mode, only bind read-only interactions
+  if (shareToken) {
+    bindReadOnlyEvents();
+    return;
+  }
+
   // Setup drag and drop for galleries
   setupDragDrop(imagesGallery, 'images');
   setupDragDrop(videosGallery, 'videos');
