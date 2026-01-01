@@ -243,6 +243,10 @@ textarea {
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 }
 
+.storyboard-grid.hide-status .card__status {
+  display: none;
+}
+
 /* ============================================
    CARDS
    ============================================ */

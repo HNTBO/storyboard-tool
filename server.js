@@ -180,11 +180,11 @@ app.get('/api/share/:token/shots/:id', async (req, res) => {
 
     try {
       prompts = await fs.readFile(path.join(shotDir, 'prompts.md'), 'utf-8');
-    } catch {}
+    } catch { }
 
     try {
       notes = await fs.readFile(path.join(shotDir, 'notes.md'), 'utf-8');
-    } catch {}
+    } catch { }
 
     res.json({
       ...card,
@@ -266,6 +266,9 @@ async function initializeData() {
     // Ensure projects directory exists
     await fs.mkdir(PROJECTS_DIR, { recursive: true });
 
+    // Cleanup any orphaned sync folders from previous crashes
+    await cleanupOrphanedSyncFolders();
+
     // Ensure active project directory and shots folder exist
     await fs.mkdir(getShotsDir(), { recursive: true });
 
@@ -277,6 +280,33 @@ async function initializeData() {
     }
   } catch (err) {
     console.error('Error initializing data:', err);
+  }
+}
+
+/**
+ * Clean up orphaned _sync_temp_ folders across all projects
+ */
+async function cleanupOrphanedSyncFolders() {
+  try {
+    const projects = await fs.readdir(PROJECTS_DIR, { withFileTypes: true });
+    for (const project of projects) {
+      if (project.isDirectory()) {
+        const shotsDir = path.join(PROJECTS_DIR, project.name, 'shots');
+        try {
+          const contents = await fs.readdir(shotsDir, { withFileTypes: true });
+          for (const item of contents) {
+            if (item.isDirectory() && item.name.startsWith('_sync_temp_')) {
+              console.log(`  [Cleanup] Removing orphaned temp folder: ${item.name}`);
+              await fs.rm(path.join(shotsDir, item.name), { recursive: true, force: true });
+            }
+          }
+        } catch (err) {
+          // Shots dir might not exist yet
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[Sync] Failed to cleanup orphaned folders:', err.message);
   }
 }
 
@@ -331,6 +361,168 @@ async function getFilesInDir(dir, extensions) {
   }
 }
 
+/**
+ * Synchronize shot folders and thumbnail paths with current storyboard data.
+ * This ensures that if folders were renamed on disk (e.g. via reorder), 
+ * the storyboard data (especially from a restored snapshot) points to the correct paths.
+ */
+let isSyncing = false;
+async function syncFoldersWithStoryboard(storyboardData) {
+  if (isSyncing) {
+    console.log('[Sync] Synchronization already in progress, skipping concurrent call.');
+    return;
+  }
+
+  isSyncing = true;
+  try {
+    const shotsDir = getShotsDir();
+
+    console.log(`[Sync] Starting synchronization for project: ${activeProject}`);
+
+    // 1. Get all actual folders on disk
+    let actualFolders = [];
+    try {
+      const entries = await fs.readdir(shotsDir, { withFileTypes: true });
+      actualFolders = entries
+        .filter(e => e.isDirectory())
+        .map(e => e.name);
+    } catch (err) {
+      console.error('[Sync] Error reading shots directory:', err);
+      return;
+    }
+
+    // 2. Map folders by their shot ID
+    // Note: If multiple folders have the same ID, we take the one that looks most "correct" 
+    // or just the first one we find.
+    const folderById = new Map();
+    for (const name of actualFolders) {
+      const id = extractIdFromFolder(name);
+      if (id && id.length === 8) {
+        if (!folderById.has(id)) {
+          folderById.set(id, name);
+        } else {
+          console.warn(`[Sync] Duplicate folder for ID ${id} found: ${name}. Existing: ${folderById.get(id)}`);
+          // We'll keep the first one found, but we might want to cleanup later.
+        }
+      }
+    }
+
+    // 3. Phase 1: Move folders to temporary names to avoid collisions during multi-swap
+    const renamesRequested = []; // { id, oldName, tempName, finalName }
+
+    for (const card of storyboardData.cards) {
+      const expectedName = buildFolderName(card.gridPosition, card.title, card.id);
+      const currentOnDisk = folderById.get(card.id);
+
+      if (currentOnDisk) {
+        if (currentOnDisk !== expectedName) {
+          const tempName = `_sync_temp_${card.id}_${Date.now()}`;
+          renamesRequested.push({
+            id: card.id,
+            oldName: currentOnDisk,
+            tempName,
+            finalName: expectedName,
+            card
+          });
+        } else {
+          // Name is already perfect
+          card.folderName = expectedName;
+        }
+      } else {
+        console.warn(`[Sync] Folder for ID ${card.id} ("${card.title}") not found on disk.`);
+        card.folderName = expectedName; // Prepare it anyway
+      }
+    }
+
+    // 4. Phase 2: Perform renames to TEMP
+    for (const r of renamesRequested) {
+      try {
+        console.log(`  [Sync] Phase 1 (Temp): ${r.oldName} -> ${r.tempName}`);
+        unwatchShotFolder(r.oldName);
+
+        // Attempt rename with potential retry for Windows lock issues
+        let success = false;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await fs.rename(path.join(shotsDir, r.oldName), path.join(shotsDir, r.tempName));
+            success = true;
+            break;
+          } catch (renErr) {
+            if (attempt < 2) {
+              console.warn(`  [Sync] Rename attempt ${attempt + 1} failed for ${r.oldName}, retrying in 100ms...`);
+              await new Promise(resolve => setTimeout(resolve, 100));
+            } else {
+              throw renErr;
+            }
+          }
+        }
+      } catch (err) {
+        console.error(`  [Sync] Phase 1 failed for ${r.oldName}: ${err.message}`);
+        r.failed = true;
+        // Re-watch if rename failed
+        watchShotFolder(r.oldName);
+      }
+    }
+
+    // 5. Phase 3: Perform renames from TEMP to FINAL
+    for (const r of renamesRequested) {
+      if (r.failed) continue;
+      try {
+        console.log(`  [Sync] Phase 2 (Final): ${r.tempName} -> ${r.finalName}`);
+
+        // Final rename check: if target exists (rare but possible), move it to a backup/conflict name instead of crashing
+        try {
+          await fs.access(path.join(shotsDir, r.finalName));
+          const conflictName = `${r.finalName}_conflict_${Date.now()}`;
+          console.warn(`  [Sync] POSITIVE COLLISION: ${r.finalName} already exists. Moving existing to ${conflictName}`);
+          await fs.rename(path.join(shotsDir, r.finalName), path.join(shotsDir, conflictName));
+        } catch {
+          // Target doesn't exist, good
+        }
+
+        await fs.rename(path.join(shotsDir, r.tempName), path.join(shotsDir, r.finalName));
+        watchShotFolder(r.finalName);
+        r.card.folderName = r.finalName;
+      } catch (err) {
+        console.error(`  [Sync] Phase 2 failed for ${r.tempName}: ${err.message}`);
+        // Try to recover by moving back to old name if possible
+        try {
+          await fs.rename(path.join(shotsDir, r.tempName), path.join(shotsDir, r.oldName));
+          watchShotFolder(r.oldName);
+          r.card.folderName = r.oldName;
+        } catch {
+          // Stuck in temp name
+          r.card.folderName = r.tempName;
+        }
+      }
+    }
+
+    // 6. Update all thumbnail paths for all cards
+    for (const card of storyboardData.cards) {
+      if (card.thumbnailPath && card.folderName) {
+        // Robust replacement: shots/OLD_FOLDER/images/FILE -> shots/NEW_FOLDER/images/FILE
+        // We look for the pattern "shots/[anything]/images/"
+        const match = card.thumbnailPath.match(/shots\/[^/]+\/images\/(.+)$/);
+        if (match) {
+          const fileName = match[1];
+          card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+        } else {
+          // Fallback for non-standard paths
+          const parts = card.thumbnailPath.split('/');
+          const fileName = parts[parts.length - 1];
+          card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+        }
+      }
+    }
+
+    console.log('[Sync] Synchronization complete.');
+  } catch (err) {
+    console.error('[Sync] Fatal error during synchronization:', err);
+  } finally {
+    isSyncing = false;
+  }
+}
+
 // ============ AUTO-THUMBNAIL WATCHER ============
 
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
@@ -377,21 +569,32 @@ function watchShotFolder(folderName) {
 
   try {
     // Ensure directory exists before watching
-    if (!fsSync.existsSync(imagesDir)) return;
+    if (!fsSync.existsSync(imagesDir)) {
+      fsSync.mkdirSync(imagesDir, { recursive: true });
+    }
 
     const watcher = fsSync.watch(imagesDir, { persistent: false }, async (eventType, filename) => {
-      if (eventType === 'rename' && filename) {
-        const ext = path.extname(filename).toLowerCase();
-        if (IMAGE_EXTENSIONS.includes(ext)) {
-          // Small delay to ensure file is fully written
-          setTimeout(() => checkAndSetAutoThumbnail(shotId, folderName), 500);
+      try {
+        if (eventType === 'rename' && filename) {
+          const ext = path.extname(filename).toLowerCase();
+          if (IMAGE_EXTENSIONS.includes(ext)) {
+            // Small delay to ensure file is fully written
+            setTimeout(() => checkAndSetAutoThumbnail(shotId, folderName), 500);
+          }
         }
+      } catch (err) {
+        console.error(`  [Watcher] Callback error for ${folderName}: ${err.message}`);
       }
+    });
+
+    watcher.on('error', (err) => {
+      console.error(`  [Watcher] Runtime error for ${folderName}: ${err.message}`);
+      unwatchShotFolder(folderName);
     });
 
     watchedFolders.set(folderName, watcher);
   } catch (err) {
-    // Silently fail if can't watch (folder might not exist yet)
+    console.error(`  [Watcher] Failed to watch ${folderName}: ${err.message}`);
   }
 }
 
@@ -724,30 +927,15 @@ app.post('/api/snapshots/:id/restore', async (req, res) => {
       return res.status(400).json({ error: 'Invalid snapshot: no storyboard data' });
     }
 
-    // Save current state as auto-backup before restore
-    const currentStoryboard = await readStoryboard();
-    const backupId = generateSnapshotId();
-    const backup = {
-      id: backupId,
-      name: `Auto-backup before restore`,
-      notes: `Automatically created before restoring "${snapshot.name}"`,
-      createdAt: new Date().toISOString(),
-      storyboard: currentStoryboard
-    };
-    await fs.writeFile(
-      path.join(getSnapshotsDir(), `${backupId}.json`),
-      JSON.stringify(backup, null, 2)
-    );
-
     // Restore the snapshot
+    await syncFoldersWithStoryboard(snapshot.storyboard);
     await writeStoryboard(snapshot.storyboard);
 
-    console.log(`  Restored snapshot: ${snapshot.name}`);
+    console.log(`  Restored snapshot: ${snapshot.name} (Synchronized folders)`);
 
     res.json({
       success: true,
-      restoredFrom: snapshot.name,
-      backupId: backupId
+      restoredFrom: snapshot.name
     });
   } catch (err) {
     if (err.code === 'ENOENT') {
@@ -797,45 +985,8 @@ app.put('/api/storyboard', async (req, res) => {
   try {
     const data = req.body;
 
-    // Rename folders if positions changed
-    for (const card of data.cards) {
-      if (!card.folderName) continue; // Skip legacy cards without folderName
-
-      const expectedFolderName = buildFolderName(card.gridPosition, card.title, card.id);
-
-      if (card.folderName !== expectedFolderName) {
-        const oldPath = path.join(getShotsDir(), card.folderName);
-        const newPath = path.join(getShotsDir(), expectedFolderName);
-
-        console.log(`  Renaming: ${card.folderName} → ${expectedFolderName}`);
-
-        try {
-          // Close watcher BEFORE rename to release file handle on Windows
-          unwatchShotFolder(card.folderName);
-
-          await fs.rename(oldPath, newPath);
-
-          // Update thumbnail path if it exists
-          if (card.thumbnailPath) {
-            card.thumbnailPath = card.thumbnailPath.replace(
-              `shots/${card.folderName}`,
-              `shots/${expectedFolderName}`
-            );
-          }
-
-          card.folderName = expectedFolderName;
-
-          // Start watching the new folder path
-          watchShotFolder(expectedFolderName);
-
-          console.log(`  ✓ Renamed successfully`);
-        } catch (err) {
-          // Re-watch the old folder if rename failed
-          watchShotFolder(card.folderName);
-          console.error(`  ✗ Rename failed: ${err.message}`);
-        }
-      }
-    }
+    // Rename folders if positions/titles changed
+    await syncFoldersWithStoryboard(data);
 
     await writeStoryboard(data);
     res.json({ success: true, cards: data.cards });
@@ -978,11 +1129,11 @@ app.get('/api/shots/:id', async (req, res) => {
 
     try {
       prompts = await fs.readFile(path.join(shotDir, 'prompts.md'), 'utf-8');
-    } catch {}
+    } catch { }
 
     try {
       notes = await fs.readFile(path.join(shotDir, 'notes.md'), 'utf-8');
-    } catch {}
+    } catch { }
 
     res.json({
       ...card,

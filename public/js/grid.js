@@ -23,6 +23,7 @@ const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
 const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
 const columnsSelect = document.getElementById('columns-select');
 const responsiveToggle = document.getElementById('responsive-toggle');
+const statusToggle = document.getElementById('status-toggle');
 const addSlotBtn = document.getElementById('add-slot-btn');
 const removeSlotBtn = document.getElementById('remove-slot-btn');
 const slotCount = document.getElementById('slot-count');
@@ -227,6 +228,7 @@ function applyGridConfig() {
 
   columnsSelect.value = columns;
   responsiveToggle.checked = layout === 'responsive';
+  statusToggle.checked = storyboardData.gridConfig.showStatus !== false;
 
   updateGridStyle();
   updateSlotCount();
@@ -245,6 +247,12 @@ function updateGridStyle() {
     grid.classList.add('responsive');
   } else {
     grid.classList.remove('responsive');
+  }
+
+  if (statusToggle.checked) {
+    grid.classList.remove('hide-status');
+  } else {
+    grid.classList.add('hide-status');
   }
 }
 
@@ -644,6 +652,7 @@ async function handleDelete() {
 async function handleConfigChange() {
   storyboardData.gridConfig.columns = parseInt(columnsSelect.value);
   storyboardData.gridConfig.layout = responsiveToggle.checked ? 'responsive' : 'fixed';
+  storyboardData.gridConfig.showStatus = statusToggle.checked;
 
   updateGridStyle();
 
@@ -882,11 +891,14 @@ function renderSnapshotList(snapshots) {
     const id = item.dataset.id;
 
     // Restore button
-    item.querySelector('[data-action="restore"]').addEventListener('click', async () => {
+    item.querySelector('[data-action="restore"]').addEventListener('click', async (e) => {
+      e.preventDefault();
+      console.log(`[UI] Restoration requested for snapshot: ${id}`);
       if (confirm('Restore this snapshot? Current storyboard will be replaced.')) {
         try {
           Loading.show();
           await API.restoreSnapshot(id);
+          console.log(`[UI] Restoration successful, reloading storyboard...`);
           storyboardData = await API.getStoryboard();
           applyGridConfig();
           renderGrid();
@@ -894,8 +906,8 @@ function renderSnapshotList(snapshots) {
           closeSnapshotsModal();
           Toast.success('Snapshot restored');
         } catch (err) {
-          console.error('Failed to restore:', err);
-          Toast.error('Failed to restore snapshot');
+          console.error('[UI] Failed to restore:', err);
+          Toast.error('Failed to restore snapshot: ' + err.message);
         } finally {
           Loading.hide();
         }
@@ -903,15 +915,18 @@ function renderSnapshotList(snapshots) {
     });
 
     // Delete button
-    item.querySelector('[data-action="delete"]').addEventListener('click', async () => {
+    item.querySelector('[data-action="delete"]').addEventListener('click', async (e) => {
+      e.preventDefault();
+      console.log(`[UI] Deletion requested for snapshot: ${id}`);
       if (confirm('Delete this snapshot? This cannot be undone.')) {
         try {
           await API.deleteSnapshot(id);
+          console.log(`[UI] Deletion successful`);
           Toast.success('Snapshot deleted');
           await loadSnapshotList();
         } catch (err) {
-          console.error('Failed to delete:', err);
-          Toast.error('Failed to delete snapshot');
+          console.error('[UI] Failed to delete:', err);
+          Toast.error('Failed to delete snapshot: ' + err.message);
         }
       }
     });
@@ -963,6 +978,7 @@ function bindEvents() {
   // Grid config
   columnsSelect.addEventListener('change', handleConfigChange);
   responsiveToggle.addEventListener('change', handleConfigChange);
+  statusToggle.addEventListener('change', handleConfigChange);
   addSlotBtn.addEventListener('click', addSlot);
   removeSlotBtn.addEventListener('click', removeSlot);
 
