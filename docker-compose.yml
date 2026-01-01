@@ -1,0 +1,11 @@
+services:
+  storyboard:
+    build: .
+    container_name: storyboard
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+    volumes:
+      - ../Storyboard_Projects:/Storyboard_Projects
