@@ -1,11 +1,12 @@
 /**
- * Grid View Logic for Castlevania Storyboard
+ * Grid View Logic for Storyboard Tool
  */
 
 // State
 let storyboardData = null;
 let sortableInstance = null;
 let deleteTargetId = null;
+let activeProject = null;
 
 // DOM Elements
 const grid = document.getElementById('storyboard-grid');
@@ -25,6 +26,15 @@ const addSlotBtn = document.getElementById('add-slot-btn');
 const removeSlotBtn = document.getElementById('remove-slot-btn');
 const slotCount = document.getElementById('slot-count');
 
+// Project elements
+const projectSelect = document.getElementById('project-select');
+const projectTitle = document.getElementById('project-title');
+const newProjectBtn = document.getElementById('new-project-btn');
+const newProjectModal = document.getElementById('new-project-modal');
+const newProjectForm = document.getElementById('new-project-form');
+const projectNameInput = document.getElementById('project-name-input');
+const cancelProjectBtn = document.getElementById('cancel-project-btn');
+
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
 
@@ -37,6 +47,11 @@ async function init() {
 
   try {
     Loading.show();
+
+    // Load projects first
+    await loadProjects();
+
+    // Then load storyboard for active project
     storyboardData = await API.getStoryboard();
     applyGridConfig();
     renderGrid();
@@ -45,6 +60,105 @@ async function init() {
   } catch (err) {
     console.error('Failed to initialize:', err);
     Toast.error('Failed to load storyboard');
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Load and populate project selector
+ */
+async function loadProjects() {
+  const data = await API.getProjects();
+  activeProject = data.active;
+
+  // Update title
+  projectTitle.textContent = activeProject;
+  document.title = `${activeProject} - Storyboard`;
+
+  // Populate dropdown
+  projectSelect.innerHTML = '';
+  data.projects.forEach(name => {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = name;
+    option.selected = name === activeProject;
+    projectSelect.appendChild(option);
+  });
+}
+
+/**
+ * Switch to a different project
+ */
+async function switchProject(name) {
+  if (name === activeProject) return;
+
+  try {
+    Loading.show();
+    await API.switchProject(name);
+    activeProject = name;
+    projectTitle.textContent = name;
+    document.title = `${name} - Storyboard`;
+
+    // Reload storyboard data
+    storyboardData = await API.getStoryboard();
+    applyGridConfig();
+    renderGrid();
+    initSortable();
+
+    Toast.success(`Switched to ${name}`);
+  } catch (err) {
+    console.error('Failed to switch project:', err);
+    Toast.error('Failed to switch project');
+    // Reset dropdown
+    projectSelect.value = activeProject;
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Open new project modal
+ */
+function openNewProjectModal() {
+  projectNameInput.value = '';
+  newProjectModal.classList.add('active');
+  projectNameInput.focus();
+}
+
+/**
+ * Close new project modal
+ */
+function closeNewProjectModal() {
+  newProjectModal.classList.remove('active');
+}
+
+/**
+ * Handle new project form submission
+ */
+async function handleNewProject(e) {
+  e.preventDefault();
+
+  const name = projectNameInput.value.trim();
+  if (!name) return;
+
+  try {
+    Loading.show();
+    await API.createProject(name);
+
+    // Add to dropdown and switch to it
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = name;
+    projectSelect.appendChild(option);
+
+    closeNewProjectModal();
+    await switchProject(name);
+
+    Toast.success(`Created "${name}"`);
+  } catch (err) {
+    console.error('Failed to create project:', err);
+    Toast.error(err.message || 'Failed to create project');
   } finally {
     Loading.hide();
   }
@@ -525,6 +639,12 @@ async function removeSlot() {
  * Bind event listeners
  */
 function bindEvents() {
+  // Project switching
+  projectSelect.addEventListener('change', (e) => switchProject(e.target.value));
+  newProjectBtn.addEventListener('click', openNewProjectModal);
+  cancelProjectBtn.addEventListener('click', closeNewProjectModal);
+  newProjectForm.addEventListener('submit', handleNewProject);
+
   // Add shot
   addShotBtn.addEventListener('click', () => openAddModal());
   cancelAddBtn.addEventListener('click', closeAddModal);
@@ -547,12 +667,16 @@ function bindEvents() {
   deleteModal.addEventListener('click', (e) => {
     if (e.target === deleteModal) closeDeleteModal();
   });
+  newProjectModal.addEventListener('click', (e) => {
+    if (e.target === newProjectModal) closeNewProjectModal();
+  });
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeAddModal();
       closeDeleteModal();
+      closeNewProjectModal();
     }
   });
 }

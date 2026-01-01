@@ -1,5 +1,5 @@
 /* ============================================
-   CASTLEVANIA STORYBOARD - GOTHIC DARK THEME
+   STORYBOARD TOOL - GOTHIC DARK THEME
    ============================================ */
 
 :root {
@@ -141,6 +141,31 @@ input, select, textarea {
 .slot-count {
   color: var(--text-muted);
   min-width: 70px;
+}
+
+/* ============================================
+   PROJECT SELECTOR
+   ============================================ */
+
+.header__project {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.project-select {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: 4px;
+  font-size: 0.875rem;
+  min-width: 150px;
+}
+
+.project-select:focus {
+  outline: none;
+  border-color: var(--accent-gold);
 }
 
 /* ============================================

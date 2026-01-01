@@ -1,8 +1,54 @@
 /**
- * API Helper Functions for Castlevania Storyboard
+ * API Helper Functions for Storyboard Tool
  */
 
 const API = {
+  // ============ PROJECT ENDPOINTS ============
+
+  /**
+   * Get all projects and active project
+   */
+  async getProjects() {
+    const response = await fetch('/api/projects');
+    if (!response.ok) {
+      throw new Error('Failed to fetch projects');
+    }
+    return response.json();
+  },
+
+  /**
+   * Create a new project
+   */
+  async createProject(name) {
+    const response = await fetch('/api/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to create project');
+    }
+    return response.json();
+  },
+
+  /**
+   * Switch to a different project
+   */
+  async switchProject(name) {
+    const response = await fetch('/api/projects/active', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to switch project');
+    }
+    return response.json();
+  },
+
+  // ============ STORYBOARD ENDPOINTS ============
+
   /**
    * Fetch the entire storyboard data
    */

@@ -6,17 +6,37 @@ const crypto = require('crypto');
 const multer = require('multer');
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
-// Paths
-const DATA_DIR = path.join(__dirname, 'data');
-const SHOTS_DIR = path.join(__dirname, 'shots');
-const STORYBOARD_FILE = path.join(DATA_DIR, 'storyboard-data.json');
+// ============ MULTI-PROJECT CONFIGURATION ============
+
+// Projects directory (sibling to app folder)
+const PROJECTS_DIR = path.join(__dirname, '..', 'Storyboard_Projects');
+
+// Active project (can be set via environment variable)
+let activeProject = process.env.STORYBOARD_PROJECT || 'Castlevania';
+
+// Dynamic paths based on active project
+function getProjectDir() {
+  return path.join(PROJECTS_DIR, activeProject);
+}
+
+function getShotsDir() {
+  return path.join(getProjectDir(), 'shots');
+}
+
+function getStoryboardFile() {
+  return path.join(getProjectDir(), 'storyboard-data.json');
+}
 
 // Middleware
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/shots', express.static(SHOTS_DIR));
+
+// Dynamic shots static serving (re-evaluated per request)
+app.use('/shots', (req, res, next) => {
+  express.static(getShotsDir())(req, res, next);
+});
 
 // Multer storage configuration for file uploads
 const storage = multer.diskStorage({
@@ -58,17 +78,20 @@ const DEFAULT_STORYBOARD = {
   cards: []
 };
 
-// Initialize data directory and storyboard file
+// Initialize project directory and storyboard file
 async function initializeData() {
   try {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.mkdir(SHOTS_DIR, { recursive: true });
+    // Ensure projects directory exists
+    await fs.mkdir(PROJECTS_DIR, { recursive: true });
+
+    // Ensure active project directory and shots folder exist
+    await fs.mkdir(getShotsDir(), { recursive: true });
 
     try {
-      await fs.access(STORYBOARD_FILE);
+      await fs.access(getStoryboardFile());
     } catch {
-      await fs.writeFile(STORYBOARD_FILE, JSON.stringify(DEFAULT_STORYBOARD, null, 2));
-      console.log('Created default storyboard-data.json');
+      await fs.writeFile(getStoryboardFile(), JSON.stringify(DEFAULT_STORYBOARD, null, 2));
+      console.log(`Created default storyboard-data.json for project: ${activeProject}`);
     }
   } catch (err) {
     console.error('Error initializing data:', err);
@@ -77,13 +100,13 @@ async function initializeData() {
 
 // Helper: Read storyboard data
 async function readStoryboard() {
-  const data = await fs.readFile(STORYBOARD_FILE, 'utf-8');
+  const data = await fs.readFile(getStoryboardFile(), 'utf-8');
   return JSON.parse(data);
 }
 
 // Helper: Write storyboard data
 async function writeStoryboard(data) {
-  await fs.writeFile(STORYBOARD_FILE, JSON.stringify(data, null, 2));
+  await fs.writeFile(getStoryboardFile(), JSON.stringify(data, null, 2));
 }
 
 // Helper: Generate 8-character unique ID
@@ -142,7 +165,7 @@ async function checkAndSetAutoThumbnail(shotId, folderName) {
     // Only auto-set if no thumbnail exists
     if (card.thumbnailPath) return;
 
-    const imagesDir = path.join(SHOTS_DIR, folderName, 'images');
+    const imagesDir = path.join(getShotsDir(), folderName, 'images');
     const images = await getFilesInDir(imagesDir, IMAGE_EXTENSIONS);
 
     if (images.length > 0) {
@@ -164,7 +187,7 @@ async function checkAndSetAutoThumbnail(shotId, folderName) {
 
 // Watch a shot's images folder for new files
 function watchShotFolder(folderName) {
-  const imagesDir = path.join(SHOTS_DIR, folderName, 'images');
+  const imagesDir = path.join(getShotsDir(), folderName, 'images');
   const shotId = folderName.slice(-8); // Extract ID from folder name
 
   // Don't duplicate watchers
@@ -229,6 +252,101 @@ async function initializeWatchers() {
 
 // ============ API ENDPOINTS ============
 
+// ============ PROJECT MANAGEMENT ============
+
+// GET /api/projects - List all available projects
+app.get('/api/projects', async (req, res) => {
+  try {
+    await fs.mkdir(PROJECTS_DIR, { recursive: true });
+    const entries = await fs.readdir(PROJECTS_DIR, { withFileTypes: true });
+    const projects = entries
+      .filter(e => e.isDirectory())
+      .map(e => e.name);
+
+    res.json({
+      projects,
+      active: activeProject
+    });
+  } catch (err) {
+    console.error('Error listing projects:', err);
+    res.status(500).json({ error: 'Failed to list projects' });
+  }
+});
+
+// POST /api/projects - Create a new project
+app.post('/api/projects', async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Project name is required' });
+    }
+
+    const projectName = name.trim();
+    const projectDir = path.join(PROJECTS_DIR, projectName);
+
+    // Check if already exists
+    try {
+      await fs.access(projectDir);
+      return res.status(400).json({ error: 'Project already exists' });
+    } catch {
+      // Good - doesn't exist yet
+    }
+
+    // Create project structure
+    await fs.mkdir(path.join(projectDir, 'shots'), { recursive: true });
+    await fs.writeFile(
+      path.join(projectDir, 'storyboard-data.json'),
+      JSON.stringify(DEFAULT_STORYBOARD, null, 2)
+    );
+
+    res.json({ success: true, name: projectName });
+  } catch (err) {
+    console.error('Error creating project:', err);
+    res.status(500).json({ error: 'Failed to create project' });
+  }
+});
+
+// PUT /api/projects/active - Switch to a different project
+app.put('/api/projects/active', async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (!name) {
+      return res.status(400).json({ error: 'Project name is required' });
+    }
+
+    const projectDir = path.join(PROJECTS_DIR, name);
+
+    // Verify project exists
+    try {
+      await fs.access(projectDir);
+    } catch {
+      return res.status(404).json({ error: 'Project not found' });
+    }
+
+    // Close watchers for current project
+    for (const [folderName] of watchedFolders) {
+      unwatchShotFolder(folderName);
+    }
+
+    // Switch project
+    activeProject = name;
+
+    // Initialize watchers for new project
+    await initializeWatchers();
+
+    console.log(`  Switched to project: ${activeProject}`);
+
+    res.json({ success: true, active: activeProject });
+  } catch (err) {
+    console.error('Error switching project:', err);
+    res.status(500).json({ error: 'Failed to switch project' });
+  }
+});
+
+// ============ STORYBOARD ENDPOINTS ============
+
 // GET /api/storyboard - Fetch all storyboard data
 app.get('/api/storyboard', async (req, res) => {
   try {
@@ -253,8 +371,8 @@ app.put('/api/storyboard', async (req, res) => {
       const expectedFolderName = buildFolderName(card.gridPosition, card.title, card.id);
 
       if (card.folderName !== expectedFolderName) {
-        const oldPath = path.join(SHOTS_DIR, card.folderName);
-        const newPath = path.join(SHOTS_DIR, expectedFolderName);
+        const oldPath = path.join(getShotsDir(), card.folderName);
+        const newPath = path.join(getShotsDir(), expectedFolderName);
 
         console.log(`  Renaming: ${card.folderName} → ${expectedFolderName}`);
 
@@ -318,7 +436,7 @@ app.post('/api/shots', async (req, res) => {
 
     // Build folder name: 001_Mirror_Reflection_a3f8b2c1
     const folderName = buildFolderName(nextPosition, title.trim(), id);
-    const folderPath = path.join(SHOTS_DIR, folderName);
+    const folderPath = path.join(getShotsDir(), folderName);
 
     // Check if folder already exists (unlikely with UUID, but safety check)
     try {
@@ -412,7 +530,7 @@ app.get('/api/shots/:id', async (req, res) => {
 
     // Use folderName if available, fall back to legacy folderPath for old data
     const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
-    const shotDir = path.join(SHOTS_DIR, folderName);
+    const shotDir = path.join(getShotsDir(), folderName);
 
     // Get files
     const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
@@ -450,7 +568,7 @@ app.get('/api/shots/:id', async (req, res) => {
 // Helper: Get folder path for a card (handles legacy data)
 function getFolderPath(card) {
   const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : card.id);
-  return path.join(SHOTS_DIR, folderName);
+  return path.join(getShotsDir(), folderName);
 }
 
 // PUT /api/shots/:id/prompts - Update prompts.md
@@ -527,11 +645,11 @@ app.put('/api/shots/:id/title', async (req, res) => {
 
     // Save old folder name before any changes
     const oldFolderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
-    const oldShotDir = path.join(SHOTS_DIR, oldFolderName);
+    const oldShotDir = path.join(getShotsDir(), oldFolderName);
 
     // Build new folder name with same ID but updated title
     const newFolderName = buildFolderName(card.gridPosition, newTitle, id);
-    const newShotDir = path.join(SHOTS_DIR, newFolderName);
+    const newShotDir = path.join(getShotsDir(), newFolderName);
 
     // Rename folder if it changed
     if (oldFolderName !== newFolderName) {
@@ -727,9 +845,11 @@ app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
 initializeData().then(async () => {
   await initializeWatchers();
   app.listen(PORT, () => {
-    console.log(`\n  Castlevania Storyboard Tool`);
+    console.log(`\n  Storyboard Tool`);
     console.log(`  ─────────────────────────────`);
     console.log(`  Running at: http://localhost:${PORT}`);
+    console.log(`  Active project: ${activeProject}`);
+    console.log(`  Projects dir: ${PROJECTS_DIR}`);
     console.log(`  Press Ctrl+C to stop\n`);
   });
 });
