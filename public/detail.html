@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shot Details - Castlevania Storyboard</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="detail-header">
+    <a href="index.html" class="detail-header__back">
+      <span>&larr;</span>
+      <span>Back to Grid</span>
+    </a>
+    <h1 class="detail-header__title" id="shot-title" title="Click to edit title">Loading...</h1>
+    <input type="text" class="detail-header__title-input" id="shot-title-input" style="display: none;">
+    <span class="detail-header__position" id="shot-position"></span>
+    <div class="detail-header__status">
+      <span class="card__status" id="shot-status" data-action="cycle-status" title="Click to change status"></span>
+    </div>
+  </header>
+
+  <main class="detail-content">
+    <!-- Left Column: Media -->
+    <div class="detail-column">
+      <!-- Images Gallery -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Images</h2>
+        <div class="gallery" id="images-gallery">
+          <p class="gallery__empty">No images yet. Add images to the shots/[shot-name]/images/ folder.</p>
+        </div>
+        <div class="thumbnail-section" id="thumbnail-section" style="display: none;">
+          <p class="thumbnail-section__label">Click an image to set it as the card thumbnail</p>
+        </div>
+      </section>
+
+      <!-- Videos Gallery -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Videos</h2>
+        <div class="gallery" id="videos-gallery">
+          <p class="gallery__empty">No videos yet. Add videos to the shots/[shot-name]/videos/ folder.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Content -->
+    <div class="detail-column">
+      <!-- Prompts Editor -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Prompts</h2>
+        <textarea class="editor" id="prompts-editor" placeholder="Loading prompts..."></textarea>
+        <div class="editor-actions">
+          <span class="save-indicator" id="prompts-indicator"></span>
+          <button class="btn btn--secondary btn--small" id="save-prompts-btn">Save Prompts</button>
+        </div>
+      </section>
+
+      <!-- Notes Editor -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Notes</h2>
+        <textarea class="editor" id="notes-editor" placeholder="Loading notes..."></textarea>
+        <div class="editor-actions">
+          <span class="save-indicator" id="notes-indicator"></span>
+          <button class="btn btn--secondary btn--small" id="save-notes-btn">Save Notes</button>
+        </div>
+      </section>
+
+      <!-- Folder Info -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Folder Location</h2>
+        <p id="folder-path" style="font-family: monospace; font-size: 0.875rem; color: var(--text-muted); word-break: break-all;"></p>
+        <button class="btn btn--secondary btn--small" id="open-folder-btn" style="margin-top: 0.5rem;">Open in Explorer</button>
+      </section>
+    </div>
+  </main>
+
+  <!-- Image Lightbox -->
+  <div id="lightbox" class="modal">
+    <div class="modal__content" style="max-width: 90vw; max-height: 90vh; padding: 0; background: transparent; border: none;">
+      <img id="lightbox-image" style="max-width: 100%; max-height: 90vh; object-fit: contain;">
+    </div>
+  </div>
+
+  <!-- Loading overlay -->
+  <div id="loading" class="loading">
+    <div class="loading__spinner"></div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/detail.js"></script>
+</body>
+</html>

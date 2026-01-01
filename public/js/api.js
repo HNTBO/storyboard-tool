@@ -1,0 +1,220 @@
+/**
+ * API Helper Functions for Castlevania Storyboard
+ */
+
+const API = {
+  /**
+   * Fetch the entire storyboard data
+   */
+  async getStoryboard() {
+    const response = await fetch('/api/storyboard');
+    if (!response.ok) {
+      throw new Error('Failed to fetch storyboard');
+    }
+    return response.json();
+  },
+
+  /**
+   * Save the entire storyboard data
+   */
+  async saveStoryboard(data) {
+    const response = await fetch('/api/storyboard', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    if (!response.ok) {
+      throw new Error('Failed to save storyboard');
+    }
+    return response.json();
+  },
+
+  /**
+   * Create a new shot
+   */
+  async createShot(title) {
+    const response = await fetch('/api/shots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to create shot');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get shot details including files
+   */
+  async getShot(id) {
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch shot details');
+    }
+    return response.json();
+  },
+
+  /**
+   * Update prompts.md for a shot
+   */
+  async savePrompts(id, content) {
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}/prompts`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to save prompts');
+    }
+    return response.json();
+  },
+
+  /**
+   * Update notes.md for a shot
+   */
+  async saveNotes(id, content) {
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}/notes`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to save notes');
+    }
+    return response.json();
+  },
+
+  /**
+   * Update shot title (also updates markdown files)
+   */
+  async updateTitle(id, title) {
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}/title`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to update title');
+    }
+    return response.json();
+  },
+
+  /**
+   * Set thumbnail for a shot
+   */
+  async setThumbnail(id, thumbnailPath) {
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}/thumbnail`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ thumbnailPath })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to set thumbnail');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete a shot
+   */
+  async deleteShot(id, deleteFolder = false) {
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}?deleteFolder=${deleteFolder}`,
+      { method: 'DELETE' }
+    );
+    if (!response.ok) {
+      throw new Error('Failed to delete shot');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get thumbnail candidates for a shot
+   */
+  async getThumbnailCandidates(id) {
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}/thumbnail-candidates`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch thumbnail candidates');
+    }
+    return response.json();
+  },
+
+  /**
+   * Upload files to a shot (images or videos)
+   */
+  async uploadFiles(id, type, files) {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}/upload/${type}`, {
+      method: 'POST',
+      body: formData
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to upload files');
+    }
+    return response.json();
+  }
+};
+
+/**
+ * Toast notification helper
+ */
+const Toast = {
+  container: null,
+
+  init() {
+    this.container = document.getElementById('toast-container');
+  },
+
+  show(message, type = 'info', duration = 3000) {
+    if (!this.container) this.init();
+
+    const toast = document.createElement('div');
+    toast.className = `toast toast--${type}`;
+    toast.textContent = message;
+
+    this.container.appendChild(toast);
+
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(100%)';
+      setTimeout(() => toast.remove(), 300);
+    }, duration);
+  },
+
+  success(message) {
+    this.show(message, 'success');
+  },
+
+  error(message) {
+    this.show(message, 'error');
+  }
+};
+
+/**
+ * Loading overlay helper
+ */
+const Loading = {
+  element: null,
+
+  init() {
+    this.element = document.getElementById('loading');
+  },
+
+  show() {
+    if (!this.element) this.init();
+    this.element.classList.add('active');
+  },
+
+  hide() {
+    if (!this.element) this.init();
+    this.element.classList.remove('active');
+  }
+};

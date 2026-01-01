@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Castlevania Storyboard</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="header">
+    <h1 class="header__title">Castlevania</h1>
+    <p class="header__subtitle">Storyboard</p>
+    <div class="header__controls">
+      <button id="add-shot-btn" class="btn btn--primary">+ Add Shot</button>
+      <div class="grid-controls">
+        <label>
+          Columns:
+          <select id="columns-select">
+            <option value="5">5</option>
+            <option value="8">8</option>
+            <option value="10" selected>10</option>
+            <option value="12">12</option>
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" id="responsive-toggle">
+          Responsive
+        </label>
+        <button id="add-slot-btn" class="btn btn--secondary">+ Slot</button>
+        <button id="remove-slot-btn" class="btn btn--secondary">- Slot</button>
+        <span id="slot-count" class="slot-count">50 slots</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div id="storyboard-grid" class="storyboard-grid"></div>
+  </main>
+
+  <!-- Add Shot Modal -->
+  <div id="add-shot-modal" class="modal">
+    <div class="modal__content">
+      <h2>New Shot</h2>
+      <form id="add-shot-form">
+        <label>
+          Shot Title:
+          <input type="text" id="shot-title-input" placeholder="e.g., Mirror Reflection" required>
+        </label>
+        <p class="modal__hint">This will create a folder for images, videos, and prompts.</p>
+        <div class="modal__actions">
+          <button type="button" class="btn btn--secondary" id="cancel-add-btn">Cancel</button>
+          <button type="submit" class="btn btn--primary">Create Shot</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div id="delete-modal" class="modal">
+    <div class="modal__content">
+      <h2>Delete Shot</h2>
+      <p>Are you sure you want to delete "<span id="delete-shot-title"></span>"?</p>
+      <label class="modal__checkbox">
+        <input type="checkbox" id="delete-folder-checkbox">
+        Also delete the folder and all files
+      </label>
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="cancel-delete-btn">Cancel</button>
+        <button type="button" class="btn btn--danger" id="confirm-delete-btn">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading overlay -->
+  <div id="loading" class="loading">
+    <div class="loading__spinner"></div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/grid.js"></script>
+</body>
+</html>

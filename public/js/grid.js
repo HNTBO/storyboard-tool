@@ -1,0 +1,561 @@
+/**
+ * Grid View Logic for Castlevania Storyboard
+ */
+
+// State
+let storyboardData = null;
+let sortableInstance = null;
+let deleteTargetId = null;
+
+// DOM Elements
+const grid = document.getElementById('storyboard-grid');
+const addShotBtn = document.getElementById('add-shot-btn');
+const addShotModal = document.getElementById('add-shot-modal');
+const addShotForm = document.getElementById('add-shot-form');
+const shotTitleInput = document.getElementById('shot-title-input');
+const cancelAddBtn = document.getElementById('cancel-add-btn');
+const deleteModal = document.getElementById('delete-modal');
+const deleteShotTitle = document.getElementById('delete-shot-title');
+const deleteFolderCheckbox = document.getElementById('delete-folder-checkbox');
+const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
+const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
+const columnsSelect = document.getElementById('columns-select');
+const responsiveToggle = document.getElementById('responsive-toggle');
+const addSlotBtn = document.getElementById('add-slot-btn');
+const removeSlotBtn = document.getElementById('remove-slot-btn');
+const slotCount = document.getElementById('slot-count');
+
+// Status cycle order
+const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
+
+/**
+ * Initialize the application
+ */
+async function init() {
+  Toast.init();
+  Loading.init();
+
+  try {
+    Loading.show();
+    storyboardData = await API.getStoryboard();
+    applyGridConfig();
+    renderGrid();
+    initSortable();
+    bindEvents();
+  } catch (err) {
+    console.error('Failed to initialize:', err);
+    Toast.error('Failed to load storyboard');
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Apply grid configuration from data
+ */
+function applyGridConfig() {
+  const { columns, layout } = storyboardData.gridConfig;
+
+  columnsSelect.value = columns;
+  responsiveToggle.checked = layout === 'responsive';
+
+  updateGridStyle();
+  updateSlotCount();
+}
+
+/**
+ * Update grid CSS based on config
+ */
+function updateGridStyle() {
+  const columns = parseInt(columnsSelect.value);
+  const isResponsive = responsiveToggle.checked;
+
+  document.documentElement.style.setProperty('--grid-columns', columns);
+
+  if (isResponsive) {
+    grid.classList.add('responsive');
+  } else {
+    grid.classList.remove('responsive');
+  }
+}
+
+/**
+ * Update slot count display
+ */
+function updateSlotCount() {
+  slotCount.textContent = `${storyboardData.gridConfig.totalSlots} slots`;
+}
+
+/**
+ * Render the grid with cards and empty slots
+ */
+function renderGrid() {
+  grid.innerHTML = '';
+
+  const totalSlots = storyboardData.gridConfig.totalSlots;
+  const cardsByPosition = new Map();
+
+  // Index cards by position
+  storyboardData.cards.forEach(card => {
+    cardsByPosition.set(card.gridPosition, card);
+  });
+
+  // Render all slots
+  for (let i = 1; i <= totalSlots; i++) {
+    const card = cardsByPosition.get(i);
+    if (card) {
+      grid.appendChild(createCardElement(card, i));
+    } else {
+      grid.appendChild(createEmptySlot(i));
+    }
+  }
+}
+
+/**
+ * Create a card element
+ */
+function createCardElement(card, position) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.dataset.id = card.id;
+  el.dataset.position = position;
+  if (card.folderName) {
+    el.dataset.folderName = card.folderName;
+  }
+
+  // Determine thumbnail
+  let thumbnailHtml = '';
+  if (card.thumbnailPath) {
+    thumbnailHtml = `<img class="card__thumbnail" src="/${card.thumbnailPath}" alt="${card.title}" loading="lazy">`;
+  }
+
+  // Status label
+  const statusLabel = card.status.replace('-', ' ');
+
+  el.innerHTML = `
+    <div class="card__image-area">
+      ${thumbnailHtml}
+      <span class="card__status card__status--${card.status}" data-action="cycle-status" title="Click to change status">
+        ${statusLabel}
+      </span>
+      <div class="card__actions">
+        <button class="card__action-btn card__action-btn--delete" title="Delete shot" data-action="delete">
+          ✕
+        </button>
+      </div>
+    </div>
+    <div class="card__caption">
+      <span class="card__position">${position}</span>
+      <span class="card__title">${card.title}</span>
+    </div>
+  `;
+
+  // Click to open detail page (or Ctrl+click to edit title)
+  el.addEventListener('click', (e) => {
+    // Don't navigate if clicking action buttons
+    if (e.target.closest('[data-action]')) return;
+
+    // Ctrl+click to edit title inline
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      startInlineEdit(card.id, el);
+      return;
+    }
+
+    window.location.href = `detail.html?shot=${encodeURIComponent(card.id)}`;
+  });
+
+  // Status cycling
+  el.querySelector('[data-action="cycle-status"]').addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await cycleStatus(card.id);
+  });
+
+  // Delete button
+  el.querySelector('[data-action="delete"]').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openDeleteModal(card.id, card.title);
+  });
+
+  return el;
+}
+
+/**
+ * Create an empty slot element
+ */
+function createEmptySlot(position) {
+  const el = document.createElement('div');
+  el.className = 'card card--empty';
+  el.dataset.position = position;
+  el.dataset.empty = 'true';
+
+  el.innerHTML = `
+    <div class="card__empty-content">
+      <span class="card__empty-number">${position}</span>
+    </div>
+  `;
+
+  // Double-click to add shot at this position
+  el.addEventListener('dblclick', () => {
+    openAddModal(position);
+  });
+
+  return el;
+}
+
+/**
+ * Initialize SortableJS
+ */
+function initSortable() {
+  if (sortableInstance) {
+    sortableInstance.destroy();
+  }
+
+  sortableInstance = new Sortable(grid, {
+    animation: 150,
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    filter: '.card--empty', // Don't drag empty slots
+    onEnd: handleDragEnd
+  });
+}
+
+/**
+ * Handle drag end - update positions
+ */
+async function handleDragEnd(evt) {
+  // Get all card elements in new order
+  const cardElements = Array.from(grid.querySelectorAll('.card:not(.card--empty)'));
+
+  // Update positions based on DOM order
+  const newPositions = new Map();
+  let position = 1;
+
+  // Assign positions based on current grid order
+  Array.from(grid.children).forEach((el, index) => {
+    const pos = index + 1;
+    if (!el.dataset.empty) {
+      newPositions.set(el.dataset.id, pos);
+    }
+  });
+
+  // Update card data
+  storyboardData.cards.forEach(card => {
+    if (newPositions.has(card.id)) {
+      card.gridPosition = newPositions.get(card.id);
+    }
+  });
+
+  // Save and re-render
+  try {
+    const response = await API.saveStoryboard(storyboardData);
+    // Update local data with renamed folders from server
+    if (response.cards) {
+      storyboardData.cards = response.cards;
+    }
+    renderGrid();
+    initSortable();
+    Toast.success('Order saved');
+  } catch (err) {
+    console.error('Failed to save order:', err);
+    Toast.error('Failed to save order');
+    renderGrid();
+    initSortable();
+  }
+}
+
+/**
+ * Start inline title editing on a card
+ */
+function startInlineEdit(cardId, cardEl) {
+  const card = storyboardData.cards.find(c => c.id === cardId);
+  if (!card) return;
+
+  const titleEl = cardEl.querySelector('.card__title');
+  const currentTitle = card.title;
+
+  // Create input element
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'card__title-input';
+  input.value = currentTitle;
+
+  // Replace title with input
+  titleEl.style.display = 'none';
+  titleEl.parentNode.insertBefore(input, titleEl.nextSibling);
+  input.focus();
+  input.select();
+
+  // Save function
+  const saveEdit = async () => {
+    const newTitle = input.value.trim();
+
+    if (newTitle && newTitle !== currentTitle) {
+      try {
+        const response = await API.updateTitle(card.id, newTitle);
+        card.title = newTitle;
+        card.updatedAt = new Date().toISOString();
+        // Update folderName from server response
+        if (response.folderName) {
+          card.folderName = response.folderName;
+        }
+        Toast.success('Title updated');
+      } catch (err) {
+        console.error('Failed to save title:', err);
+        Toast.error('Failed to save title');
+      }
+    }
+
+    // Clean up and re-render
+    renderGrid();
+    initSortable();
+  };
+
+  // Cancel function
+  const cancelEdit = () => {
+    renderGrid();
+    initSortable();
+  };
+
+  // Event listeners
+  input.addEventListener('blur', saveEdit);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      input.blur();
+    } else if (e.key === 'Escape') {
+      input.removeEventListener('blur', saveEdit);
+      cancelEdit();
+    }
+  });
+
+  // Prevent click from bubbling (would navigate to detail page)
+  input.addEventListener('click', (e) => e.stopPropagation());
+}
+
+/**
+ * Cycle card status
+ */
+async function cycleStatus(cardId) {
+  const card = storyboardData.cards.find(c => c.id === cardId);
+  if (!card) return;
+
+  const currentIndex = STATUS_CYCLE.indexOf(card.status);
+  const nextIndex = (currentIndex + 1) % STATUS_CYCLE.length;
+  card.status = STATUS_CYCLE[nextIndex];
+  card.updatedAt = new Date().toISOString();
+
+  try {
+    await API.saveStoryboard(storyboardData);
+    renderGrid();
+    initSortable();
+  } catch (err) {
+    console.error('Failed to update status:', err);
+    Toast.error('Failed to update status');
+  }
+}
+
+/**
+ * Open add shot modal
+ */
+let pendingPosition = null;
+
+function openAddModal(position = null) {
+  pendingPosition = position;
+  shotTitleInput.value = '';
+  addShotModal.classList.add('active');
+  shotTitleInput.focus();
+}
+
+/**
+ * Close add shot modal
+ */
+function closeAddModal() {
+  addShotModal.classList.remove('active');
+  pendingPosition = null;
+}
+
+/**
+ * Handle add shot form submission
+ */
+async function handleAddShot(e) {
+  e.preventDefault();
+
+  const title = shotTitleInput.value.trim();
+  if (!title) return;
+
+  try {
+    Loading.show();
+    const newCard = await API.createShot(title);
+
+    // If a specific position was requested, use it
+    if (pendingPosition !== null) {
+      // Shift other cards if needed
+      storyboardData.cards.forEach(card => {
+        if (card.gridPosition >= pendingPosition && card.id !== newCard.id) {
+          card.gridPosition++;
+        }
+      });
+      newCard.gridPosition = pendingPosition;
+    }
+
+    storyboardData.cards.push(newCard);
+    const response = await API.saveStoryboard(storyboardData);
+    // Update with server-returned data (includes renamed folders)
+    if (response.cards) {
+      storyboardData.cards = response.cards;
+    }
+
+    closeAddModal();
+    renderGrid();
+    initSortable();
+    Toast.success(`Created "${title}"`);
+  } catch (err) {
+    console.error('Failed to create shot:', err);
+    Toast.error(err.message || 'Failed to create shot');
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Open delete confirmation modal
+ */
+function openDeleteModal(id, title) {
+  deleteTargetId = id;
+  deleteShotTitle.textContent = title;
+  deleteFolderCheckbox.checked = false;
+  deleteModal.classList.add('active');
+}
+
+/**
+ * Close delete modal
+ */
+function closeDeleteModal() {
+  deleteModal.classList.remove('active');
+  deleteTargetId = null;
+}
+
+/**
+ * Handle delete confirmation
+ */
+async function handleDelete() {
+  if (!deleteTargetId) return;
+
+  const deleteFolder = deleteFolderCheckbox.checked;
+
+  try {
+    Loading.show();
+    await API.deleteShot(deleteTargetId, deleteFolder);
+
+    // Remove from local data
+    storyboardData.cards = storyboardData.cards.filter(c => c.id !== deleteTargetId);
+
+    closeDeleteModal();
+    renderGrid();
+    initSortable();
+    Toast.success('Shot deleted');
+  } catch (err) {
+    console.error('Failed to delete shot:', err);
+    Toast.error('Failed to delete shot');
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Handle grid configuration changes
+ */
+async function handleConfigChange() {
+  storyboardData.gridConfig.columns = parseInt(columnsSelect.value);
+  storyboardData.gridConfig.layout = responsiveToggle.checked ? 'responsive' : 'fixed';
+
+  updateGridStyle();
+
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+/**
+ * Add a slot
+ */
+async function addSlot() {
+  storyboardData.gridConfig.totalSlots++;
+  updateSlotCount();
+  renderGrid();
+  initSortable();
+
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save:', err);
+  }
+}
+
+/**
+ * Remove a slot (only if empty)
+ */
+async function removeSlot() {
+  const totalSlots = storyboardData.gridConfig.totalSlots;
+  if (totalSlots <= 1) return;
+
+  // Check if last slot has a card
+  const hasCardAtLast = storyboardData.cards.some(c => c.gridPosition === totalSlots);
+  if (hasCardAtLast) {
+    Toast.error('Cannot remove slot with a card');
+    return;
+  }
+
+  storyboardData.gridConfig.totalSlots--;
+  updateSlotCount();
+  renderGrid();
+  initSortable();
+
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save:', err);
+  }
+}
+
+/**
+ * Bind event listeners
+ */
+function bindEvents() {
+  // Add shot
+  addShotBtn.addEventListener('click', () => openAddModal());
+  cancelAddBtn.addEventListener('click', closeAddModal);
+  addShotForm.addEventListener('submit', handleAddShot);
+
+  // Delete
+  cancelDeleteBtn.addEventListener('click', closeDeleteModal);
+  confirmDeleteBtn.addEventListener('click', handleDelete);
+
+  // Grid config
+  columnsSelect.addEventListener('change', handleConfigChange);
+  responsiveToggle.addEventListener('change', handleConfigChange);
+  addSlotBtn.addEventListener('click', addSlot);
+  removeSlotBtn.addEventListener('click', removeSlot);
+
+  // Close modals on backdrop click
+  addShotModal.addEventListener('click', (e) => {
+    if (e.target === addShotModal) closeAddModal();
+  });
+  deleteModal.addEventListener('click', (e) => {
+    if (e.target === deleteModal) closeDeleteModal();
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAddModal();
+      closeDeleteModal();
+    }
+  });
+}
+
+// Initialize on DOM ready
+document.addEventListener('DOMContentLoaded', init);

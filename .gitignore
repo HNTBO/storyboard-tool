@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Project data (shots, images, videos - too large for git)
+shots/
+data/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
