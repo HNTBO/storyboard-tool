@@ -53,7 +53,13 @@ export default function App() {
       const data = await apiJson(`/api/files/${encodeURIComponent(id)}`);
       const api = excalidrawRef.current;
       if (api?.updateScene) {
-        api.updateScene(data);
+        api.updateScene({
+          elements: data?.elements ?? [],
+          appState: data?.appState ?? {},
+        });
+        if (data?.files && api?.addFiles) {
+          api.addFiles(data.files);
+        }
       } else {
         setStatus("Loaded, but Excalidraw API not ready yet.");
         return;
@@ -99,6 +105,28 @@ export default function App() {
     await saveCurrent(name);
   }
 
+  async function deleteCurrent() {
+    if (!activeId) {
+      setStatus("Pick a drawing to delete first.");
+      return;
+    }
+    const ok = confirm(`Delete "${activeId}" from the server?`);
+    if (!ok) return;
+    setStatus(`Deleting "${activeId}"...`);
+    try {
+      await apiJson(`/api/files/${encodeURIComponent(activeId)}`, { method: "DELETE" });
+      const api = excalidrawRef.current;
+      if (api?.updateScene) {
+        api.updateScene({ elements: [], appState: {} });
+      }
+      setActiveId("");
+      await refreshFiles();
+      setStatus("Deleted.");
+    } catch (error) {
+      setStatus(String(error?.message ?? error));
+    }
+  }
+
   async function save() {
     if (!activeId) return saveAs();
     await saveCurrent(activeId);
@@ -123,6 +151,9 @@ export default function App() {
         </button>
         <button onClick={saveAs} disabled={loading}>
           Save As…
+        </button>
+        <button onClick={deleteCurrent} disabled={loading}>
+          Delete
         </button>
         <span style={{ opacity: 0.7 }}>•</span>
         <select
@@ -149,4 +180,3 @@ export default function App() {
     </div>
   );
 }
-
