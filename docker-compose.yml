@@ -10,3 +10,16 @@ services:
       - PROJECTS_DIR=/Storyboard_Projects
     volumes:
       - ../Storyboard_Projects:/Storyboard_Projects
+  syncthing:
+    image: syncthing/syncthing:latest
+    container_name: syncthing
+    restart: unless-stopped
+    volumes:
+      - /var/www/syncthing:/var/syncthing
+      - /var/www/Storyboard_Projects:/data/Storyboard_Projects
+    ports:
+      - "127.0.0.1:8384:8384"   # admin UI (local only)
+      - "22000:22000/tcp"       # sync
+      - "21027:21027/udp"       # discovery
+
+

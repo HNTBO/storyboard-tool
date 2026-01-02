@@ -272,3 +272,14 @@ Then open in your browser:
 - Windows folder: choose any local folder (e.g. `C:\Users\frede\Storyboard_Projects`)
 
 Tip: avoid editing the exact same file on both sides at the same time to prevent sync conflicts.
+
+### If the app shows "old" data after syncing (Syncthing conflict files)
+If Syncthing detects the same file was edited on both devices, it may keep the original file and create a copy like:
+- `storyboard-data.sync-conflict-YYYYMMDD-...json`
+
+The Storyboard app reads `storyboard-data.json`, so if the "new" content ended up in a sync-conflict file, the app will still show the older data.
+
+Quick way to fix:
+1) Compare which file contains the correct content.
+2) Backup the current file.
+3) Replace `storyboard-data.json` with the correct one.
