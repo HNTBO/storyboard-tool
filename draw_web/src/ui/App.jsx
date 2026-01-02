@@ -29,7 +29,7 @@ export default function App() {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const initialData = useMemo(() => ({ elements: [], appState: {}, files: {} }), []);
+  const initialData = useMemo(() => ({ elements: [], appState: { collaborators: new Map() }, files: {} }), []);
 
   async function refreshFiles() {
     const data = await apiJson("/api/files");
@@ -56,7 +56,7 @@ export default function App() {
       if (api?.updateScene) {
         api.updateScene({
           elements: data?.elements ?? [],
-          appState: data?.appState ?? {},
+          appState: { ...data?.appState, collaborators: new Map() },
           files: data?.files ?? {},
         });
         if (data?.files && api?.addFiles) api.addFiles(data.files);
@@ -116,7 +116,7 @@ export default function App() {
       await apiJson(`/api/files/${encodeURIComponent(activeId)}`, { method: "DELETE" });
       const api = excalidrawRef.current;
       if (api?.updateScene) {
-        api.updateScene({ elements: [], appState: {} });
+        api.updateScene({ elements: [], appState: { collaborators: new Map() } });
       }
       setActiveId("");
       await refreshFiles();
