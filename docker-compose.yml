@@ -21,5 +21,22 @@ services:
       - "127.0.0.1:8384:8384"   # admin UI (local only)
       - "22000:22000/tcp"       # sync
       - "21027:21027/udp"       # discovery
-
+  draw-api:
+    build: ./draw_api
+    container_name: draw-api
+    restart: unless-stopped
+    environment:
+      - DATA_DIR=/data
+    volumes:
+      - /var/www/excalidraw-data:/data
+    ports:
+      - "127.0.0.1:3101:3101"
+  draw-web:
+    build: ./draw_web
+    container_name: draw-web
+    restart: unless-stopped
+    depends_on:
+      - draw-api
+    ports:
+      - "127.0.0.1:3100:80"
 

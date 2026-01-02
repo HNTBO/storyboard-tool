@@ -283,3 +283,34 @@ Quick way to fix:
 1) Compare which file contains the correct content.
 2) Backup the current file.
 3) Replace `storyboard-data.json` with the correct one.
+
+---
+
+## 9) Git: “stash” and “reset --hard” (why pulls get blocked)
+
+If you edit a tracked file directly on the VPS (example: `docker-compose.yml`) and then run `git pull`, Git can refuse because pulling would overwrite your local edits.
+
+### `git stash` (temporary drawer)
+Stash is “put my local changes in a drawer for a moment”:
+- `git stash push -m "message"` saves your uncommitted changes away.
+- `git pull` updates the repo.
+- `git stash pop` re-applies your changes on top.
+
+### `git reset --hard HEAD` (throw away local edits)
+This forces the folder back to the last committed state:
+- It **deletes uncommitted changes** to tracked files.
+- Use it only when you’re sure you don’t need your local edits anymore.
+
+---
+
+## 10) Avoiding GitHub password prompts on the VPS (SSH deploy key)
+
+If you cloned using HTTPS, GitHub will prompt for a token/password on `git pull`.
+For servers, it’s common to switch to SSH using a **Deploy Key** so pulls don’t prompt.
+
+High-level steps:
+1) Generate an SSH key on the VPS.
+2) Add the public key to GitHub as a Deploy Key (usually **read-only** on servers).
+3) Switch the repo remote to the SSH URL (`git@github.com:...`).
+
+We can do this later when you want the VPS to pull without prompting.
