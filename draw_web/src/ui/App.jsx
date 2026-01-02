@@ -29,7 +29,7 @@ export default function App() {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
 
-  const initialData = useMemo(() => ({ elements: [], appState: {} }), []);
+  const initialData = useMemo(() => ({ elements: [], appState: {}, files: {} }), []);
 
   async function refreshFiles() {
     const data = await apiJson("/api/files");
