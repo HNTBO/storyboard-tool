@@ -148,3 +148,42 @@ Host the Storyboard Tool (and future tools, e.g. Rust) on a VPS, reachable via y
 - `snap services certbot` showed the renew job as:
   - `enabled` and `inactive (timer-activated)`
 - That’s expected: it only runs on a schedule, not continuously.
+
+### Deploying the app (Docker + GitHub auth)
+- You ran the Docker build/deploy on the VPS.
+- When cloning the GitHub repo, you hit:
+  - “Password authentication is not supported for Git operations.”
+- Why: GitHub no longer accepts your normal account password for `git clone` over HTTPS.
+- Fix options:
+  - Use a GitHub Personal Access Token (PAT) as the “password”, or
+  - Use SSH keys / a deploy key (best long-term)
+
+### App URL (what to type in the browser)
+- The app is served on the subdomain root:
+  - `https://tools.fmotion.fr`
+- No extra `/storyboard` path is needed.
+
+### Access protection (IP allowlist)
+- You wanted to prevent random people from editing/using the tool.
+- We implemented an Nginx allowlist (only your IP can access).
+- First attempt used a private IP (`172.21.64.1`) which cannot work on the public internet.
+- You provided a public IPv6, but you got a `403` because your browser was actually reaching the server via IPv4.
+- You discovered the real public IPv4 Nginx was seeing: `82.67.182.156`.
+- Working allowlist pattern:
+  - allow your IPv4 and IPv6, then `deny all`.
+
+Example snippet inside the `server_name tools.fmotion.fr;` block:
+```nginx
+allow 82.67.182.156;
+allow 2a01:e0a:e09:4860:70ad:384:a63f:25bd;
+deny all;
+```
+
+### Why you got locked out (403)
+- Nginx decides allow/deny based on the IP it sees for your request.
+- If your ISP/device uses IPv4, allowing only IPv6 will block you (and vice versa).
+- Best practice: allow both your stable IPv4 and your stable IPv6.
+
+### Future: proper authentication
+- IP allowlisting is a good first layer when you have a fixed IP.
+- You plan to add Basic Auth later (username/password) for an additional layer of protection.

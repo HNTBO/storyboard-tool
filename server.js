@@ -11,7 +11,7 @@ const PORT = process.env.PORT || 3000;
 // ============ MULTI-PROJECT CONFIGURATION ============
 
 // Projects directory (sibling to app folder)
-const PROJECTS_DIR = path.join(__dirname, '..', 'Storyboard_Projects');
+const PROJECTS_DIR = process.env.PROJECTS_DIR || path.join(__dirname, '..', 'Storyboard_Projects');
 
 // Active project (can be set via environment variable)
 let activeProject = process.env.STORYBOARD_PROJECT || 'Castlevania';
