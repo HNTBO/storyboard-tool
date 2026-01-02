@@ -48,6 +48,7 @@ export default function App() {
 
   async function loadById(id) {
     if (!id) return;
+    setActiveId(id);
     setStatus(`Loading "${id}"...`);
     try {
       const data = await apiJson(`/api/files/${encodeURIComponent(id)}`);
@@ -56,15 +57,13 @@ export default function App() {
         api.updateScene({
           elements: data?.elements ?? [],
           appState: data?.appState ?? {},
+          files: data?.files ?? {},
         });
-        if (data?.files && api?.addFiles) {
-          api.addFiles(data.files);
-        }
+        if (data?.files && api?.addFiles) api.addFiles(data.files);
       } else {
         setStatus("Loaded, but Excalidraw API not ready yet.");
         return;
       }
-      setActiveId(id);
       setStatus(`Loaded "${id}".`);
     } catch (error) {
       setStatus(String(error?.message ?? error));
