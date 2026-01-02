@@ -54,12 +54,15 @@ export default function App() {
       const data = await apiJson(`/api/files/${encodeURIComponent(id)}`);
       const api = excalidrawRef.current;
       if (api?.updateScene) {
+        // Convert files object to array format if needed for addFiles
+        const filesObj = data?.files ?? {};
+        const filesArray = Array.isArray(filesObj) ? filesObj : Object.values(filesObj);
+
         api.updateScene({
           elements: data?.elements ?? [],
           appState: { ...data?.appState, collaborators: new Map() },
-          files: data?.files ?? {},
         });
-        if (data?.files && api?.addFiles) api.addFiles(data.files);
+        if (filesArray.length && api?.addFiles) api.addFiles(filesArray);
       } else {
         setStatus("Loaded, but Excalidraw API not ready yet.");
         return;
@@ -133,14 +136,18 @@ export default function App() {
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <Excalidraw excalidrawAPI={(api) => (excalidrawRef.current = api)} initialData={initialData} />
+      </div>
       <div
         style={{
           padding: "8px 12px",
-          borderBottom: "1px solid #e5e7eb",
+          borderTop: "1px solid #e5e7eb",
           display: "flex",
           gap: 8,
           alignItems: "center",
           flexWrap: "wrap",
+          background: "#fafafa",
         }}
       >
         <strong>draw.fmotion.fr</strong>
@@ -172,9 +179,6 @@ export default function App() {
           Refresh
         </button>
         <span style={{ marginLeft: "auto", fontSize: 12, opacity: 0.8 }}>{status}</span>
-      </div>
-      <div style={{ flex: 1, minHeight: 0 }}>
-        <Excalidraw excalidrawAPI={(api) => (excalidrawRef.current = api)} initialData={initialData} />
       </div>
     </div>
   );
