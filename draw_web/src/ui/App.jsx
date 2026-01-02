@@ -28,8 +28,28 @@ export default function App() {
   const [activeId, setActiveId] = useState("");
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
+  const [barVisible, setBarVisible] = useState(true);
 
   const initialData = useMemo(() => ({ elements: [], appState: { collaborators: new Map() }, files: {} }), []);
+
+  // Excalidraw-style button
+  const btnStyle = {
+    background: "#fff",
+    border: "1px solid #d4d4d4",
+    borderRadius: 8,
+    padding: "6px 12px",
+    fontSize: 13,
+    fontFamily: "Assistant, system-ui, sans-serif",
+    cursor: "pointer",
+    color: "#1e1e1e",
+    boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
+  };
+
+  const selectStyle = {
+    ...btnStyle,
+    minWidth: 180,
+    padding: "6px 8px",
+  };
 
   async function refreshFiles() {
     const data = await apiJson("/api/files");
@@ -135,51 +155,72 @@ export default function App() {
   }
 
   return (
-    <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+    <div style={{ height: "100%", display: "flex", flexDirection: "column", position: "relative" }}>
       <div style={{ flex: 1, minHeight: 0 }}>
         <Excalidraw excalidrawAPI={(api) => (excalidrawRef.current = api)} initialData={initialData} />
       </div>
-      <div
+
+      {/* Toggle button - always visible */}
+      <button
+        onClick={() => setBarVisible(!barVisible)}
         style={{
-          padding: "8px 12px",
-          borderTop: "1px solid #e5e7eb",
-          display: "flex",
-          gap: 8,
-          alignItems: "center",
-          flexWrap: "wrap",
-          background: "#fafafa",
+          ...btnStyle,
+          position: "absolute",
+          bottom: barVisible ? 52 : 12,
+          right: 12,
+          padding: "4px 10px",
+          fontSize: 12,
+          opacity: 0.8,
+          zIndex: 10,
         }}
+        title={barVisible ? "Hide toolbar" : "Show toolbar"}
       >
-        <strong>draw.fmotion.fr</strong>
-        <span style={{ opacity: 0.7 }}>•</span>
-        <button onClick={save} disabled={loading}>
-          Save
-        </button>
-        <button onClick={saveAs} disabled={loading}>
-          Save As…
-        </button>
-        <button onClick={deleteCurrent} disabled={loading}>
-          Delete
-        </button>
-        <span style={{ opacity: 0.7 }}>•</span>
-        <select
-          value={activeId}
-          onChange={(e) => loadById(e.target.value)}
-          disabled={loading}
-          style={{ minWidth: 220 }}
+        {barVisible ? "▼" : "▲"} Files
+      </button>
+
+      {/* Toolbar */}
+      {barVisible && (
+        <div
+          style={{
+            padding: "10px 16px",
+            borderTop: "1px solid #e4e4e7",
+            display: "flex",
+            gap: 10,
+            alignItems: "center",
+            flexWrap: "wrap",
+            background: "#fff",
+            boxShadow: "0 -2px 8px rgba(0,0,0,0.04)",
+          }}
         >
-          <option value="">Load…</option>
-          {files.map((id) => (
-            <option key={id} value={id}>
-              {id}
-            </option>
-          ))}
-        </select>
-        <button onClick={refreshFiles} disabled={loading}>
-          Refresh
-        </button>
-        <span style={{ marginLeft: "auto", fontSize: 12, opacity: 0.8 }}>{status}</span>
-      </div>
+          <span style={{ fontSize: 13, fontWeight: 600, color: "#6366f1" }}>draw.fmotion.fr</span>
+          <button style={btnStyle} onClick={save} disabled={loading}>
+            Save
+          </button>
+          <button style={btnStyle} onClick={saveAs} disabled={loading}>
+            Save As…
+          </button>
+          <button style={{ ...btnStyle, color: "#dc2626" }} onClick={deleteCurrent} disabled={loading}>
+            Delete
+          </button>
+          <select
+            value={activeId}
+            onChange={(e) => loadById(e.target.value)}
+            disabled={loading}
+            style={selectStyle}
+          >
+            <option value="">Load…</option>
+            {files.map((id) => (
+              <option key={id} value={id}>
+                {id}
+              </option>
+            ))}
+          </select>
+          <button style={btnStyle} onClick={refreshFiles} disabled={loading}>
+            ↻
+          </button>
+          <span style={{ marginLeft: "auto", fontSize: 12, color: "#71717a" }}>{status}</span>
+        </div>
+      )}
     </div>
   );
 }
