@@ -51,6 +51,12 @@
       <!-- Prompts Editor -->
       <section class="detail-section">
         <h2 class="detail-section__title">Prompts</h2>
+        <div class="reference-picker" id="reference-picker">
+          <button class="btn btn--secondary btn--small" id="insert-character-btn" title="Insert character reference">👤 Character</button>
+          <button class="btn btn--secondary btn--small" id="insert-location-btn" title="Insert location reference">🏰 Location</button>
+          <button class="btn btn--secondary btn--small" id="insert-object-btn" title="Insert object reference">📦 Object</button>
+          <button class="btn btn--secondary btn--small" id="expand-refs-btn" title="Copy prompt with all references expanded">📋 Expand & Copy</button>
+        </div>
         <textarea class="editor" id="prompts-editor" placeholder="Loading prompts..."></textarea>
         <div class="editor-actions">
           <span class="save-indicator" id="prompts-indicator"></span>
@@ -81,6 +87,19 @@
   <div id="lightbox" class="modal">
     <div class="modal__content" style="max-width: 90vw; max-height: 90vh; padding: 0; background: transparent; border: none;">
       <img id="lightbox-image" style="max-width: 100%; max-height: 90vh; object-fit: contain;">
+    </div>
+  </div>
+
+  <!-- Reference Picker Modal -->
+  <div id="ref-picker-modal" class="modal">
+    <div class="modal__content">
+      <h2 id="ref-picker-title">Select Reference</h2>
+      <div id="ref-picker-list" class="ref-picker-list">
+        <!-- Items will be rendered here -->
+      </div>
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="close-ref-picker-btn">Cancel</button>
+      </div>
     </div>
   </div>
 

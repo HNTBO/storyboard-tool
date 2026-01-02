@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Location Details - Storyboard Tool</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="detail-header">
+    <a href="locations.html" class="detail-header__back">
+      <span>&larr;</span>
+      <span>Back to Locations</span>
+    </a>
+    <h1 class="detail-header__title" id="item-name" title="Click to edit name">Loading...</h1>
+    <input type="text" class="detail-header__title-input" id="item-name-input" style="display: none;">
+  </header>
+
+  <main class="detail-content">
+    <!-- Left Column: Media -->
+    <div class="detail-column">
+      <!-- Images Gallery -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Reference Images</h2>
+        <div class="gallery" id="images-gallery">
+          <p class="gallery__empty">No images yet. Drag & drop images here.</p>
+        </div>
+        <div class="thumbnail-section" id="thumbnail-section" style="display: none;">
+          <p class="thumbnail-section__label">Double-click an image to set it as the card thumbnail</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Description -->
+    <div class="detail-column">
+      <!-- Description Editor -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Description</h2>
+        <textarea class="editor" id="description-editor" placeholder="Loading description..." style="min-height: 400px;"></textarea>
+        <div class="editor-actions">
+          <span class="save-indicator" id="description-indicator"></span>
+          <button class="btn btn--secondary btn--small" id="save-description-btn">Save Description</button>
+        </div>
+      </section>
+
+      <!-- Folder Info -->
+      <section class="detail-section">
+        <h2 class="detail-section__title">Folder Location</h2>
+        <p id="folder-path" style="font-family: monospace; font-size: 0.875rem; color: var(--text-muted); word-break: break-all;"></p>
+      </section>
+    </div>
+  </main>
+
+  <!-- Image Lightbox -->
+  <div id="lightbox" class="modal">
+    <div class="modal__content" style="max-width: 90vw; max-height: 90vh; padding: 0; background: transparent; border: none;">
+      <img id="lightbox-image" style="max-width: 100%; max-height: 90vh; object-fit: contain;">
+    </div>
+  </div>
+
+  <!-- Loading overlay -->
+  <div id="loading" class="loading">
+    <div class="loading__spinner"></div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/location-detail.js"></script>
+</body>
+</html>

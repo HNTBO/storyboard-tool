@@ -1,0 +1,17 @@
+1. Creating characters...
+[POST /api/characters] Status: 200
+[POST /api/characters] Status: 200
+Created: TestChar A (6f3ff911), TestChar B (3f6b04a2)
+2. Getting current list...
+[GET /api/characters] Status: 200
+Current order: Dracula, Mysterious Woman, TestChar A, TestChar B
+3. Reordering (swapping)...
+[PUT /api/characters/reorder] Status: 200
+Reorder response: { success: true }
+4. Verifying new order...
+[GET /api/characters] Status: 200
+New indices: A=1, B=0
+New order: TestChar B, TestChar A, Dracula, Mysterious Woman
+SUCCESS: B is now before A
+[DELETE /api/characters/6f3ff911?deleteFolder=true] Status: 200
+[DELETE /api/characters/3f6b04a2?deleteFolder=true] Status: 200

@@ -7,6 +7,7 @@ let shotData = null;
 let storyboardData = null;
 let shotId = null;
 let shareToken = null; // null = admin mode, string = read-only share mode
+let refPickerType = null; // 'character', 'location', or 'object'
 
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
@@ -555,6 +556,157 @@ function bindReadOnlyEvents() {
   });
 }
 
+// ============ REFERENCE PICKER ============
+
+/**
+ * Open reference picker modal
+ */
+async function openRefPicker(type) {
+  refPickerType = type;
+  const modal = document.getElementById('ref-picker-modal');
+  const title = document.getElementById('ref-picker-title');
+  const list = document.getElementById('ref-picker-list');
+
+  const titles = { character: 'Select Character', location: 'Select Location', object: 'Select Object' };
+  const icons = { character: '👤', location: '🏰', object: '📦' };
+  title.textContent = titles[type] || 'Select Reference';
+
+  try {
+    let data;
+    if (type === 'character') {
+      data = await API.getCharacters();
+    } else if (type === 'location') {
+      data = await API.getLocations();
+    } else if (type === 'object') {
+      data = await API.getObjects();
+    }
+
+    if (!data.items || data.items.length === 0) {
+      list.innerHTML = `<p class="ref-picker-empty">No ${type}s found. Create some first!</p>`;
+    } else {
+      const icon = icons[type] || '📦';
+      list.innerHTML = data.items.map(item => `
+        <div class="ref-picker-item" data-id="${item.id}" data-name="${item.name}">
+          ${item.thumbnailPath 
+            ? `<img class="ref-picker-item__thumb" src="/${item.thumbnailPath}" alt="${item.name}">`
+            : `<div class="ref-picker-item__icon">${icon}</div>`
+          }
+          <span class="ref-picker-item__name">${item.name}</span>
+        </div>
+      `).join('');
+    }
+
+    modal.classList.add('active');
+  } catch (err) {
+    console.error('Failed to load references:', err);
+    Toast.error('Failed to load references');
+  }
+}
+
+/**
+ * Close reference picker modal
+ */
+function closeRefPicker() {
+  const modal = document.getElementById('ref-picker-modal');
+  modal.classList.remove('active');
+  refPickerType = null;
+}
+
+/**
+ * Insert reference token at cursor position in prompts editor
+ */
+function insertReference(name) {
+  const token = `{{${refPickerType}:${name}}}`;
+  const textarea = promptsEditor;
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const text = textarea.value;
+
+  textarea.value = text.substring(0, start) + token + text.substring(end);
+  textarea.selectionStart = textarea.selectionEnd = start + token.length;
+  textarea.focus();
+
+  closeRefPicker();
+  Toast.success(`Inserted ${refPickerType} reference: ${name}`);
+}
+
+/**
+ * Expand all references in prompts and copy to clipboard
+ */
+async function expandAndCopy() {
+  const text = promptsEditor.value;
+
+  // Find all tokens: {{character:Name}}, {{location:Name}}, or {{object:Name}}
+  const tokenRegex = /\{\{(character|location|object):([^}]+)\}\}/g;
+  const tokens = [...text.matchAll(tokenRegex)];
+
+  if (tokens.length === 0) {
+    // No tokens, just copy as-is
+    await navigator.clipboard.writeText(text);
+    Toast.success('Copied to clipboard (no references to expand)');
+    return;
+  }
+
+  try {
+    Loading.show();
+
+    // Fetch all unique characters, locations, and objects
+    const [charactersData, locationsData, objectsData] = await Promise.all([
+      API.getCharacters(),
+      API.getLocations(),
+      API.getObjects()
+    ]);
+
+    // Build lookup maps
+    const characterDescriptions = new Map();
+    const locationDescriptions = new Map();
+    const objectDescriptions = new Map();
+
+    // Fetch descriptions for referenced items
+    for (const [, type, name] of tokens) {
+      if (type === 'character') {
+        const char = charactersData.items.find(c => c.name === name);
+        if (char && !characterDescriptions.has(name)) {
+          const details = await API.getCharacter(char.id);
+          characterDescriptions.set(name, details.description || `[No description for ${name}]`);
+        }
+      } else if (type === 'location') {
+        const loc = locationsData.items.find(l => l.name === name);
+        if (loc && !locationDescriptions.has(name)) {
+          const details = await API.getLocation(loc.id);
+          locationDescriptions.set(name, details.description || `[No description for ${name}]`);
+        }
+      } else if (type === 'object') {
+        const obj = objectsData.items.find(o => o.name === name);
+        if (obj && !objectDescriptions.has(name)) {
+          const details = await API.getObject(obj.id);
+          objectDescriptions.set(name, details.description || `[No description for ${name}]`);
+        }
+      }
+    }
+
+    // Replace tokens with descriptions
+    let expandedText = text.replace(tokenRegex, (match, type, name) => {
+      if (type === 'character') {
+        return characterDescriptions.get(name) || `[Character "${name}" not found]`;
+      } else if (type === 'location') {
+        return locationDescriptions.get(name) || `[Location "${name}" not found]`;
+      } else if (type === 'object') {
+        return objectDescriptions.get(name) || `[Object "${name}" not found]`;
+      }
+      return match;
+    });
+
+    await navigator.clipboard.writeText(expandedText);
+    Toast.success(`Copied to clipboard (${tokens.length} reference${tokens.length > 1 ? 's' : ''} expanded)`);
+  } catch (err) {
+    console.error('Failed to expand references:', err);
+    Toast.error('Failed to expand references');
+  } finally {
+    Loading.hide();
+  }
+}
+
 /**
  * Bind event listeners
  */
@@ -579,6 +731,46 @@ function bindEvents() {
 
   // Status cycling
   shotStatus.addEventListener('click', cycleStatus);
+
+  // Reference picker buttons
+  const insertCharacterBtn = document.getElementById('insert-character-btn');
+  const insertLocationBtn = document.getElementById('insert-location-btn');
+  const insertObjectBtn = document.getElementById('insert-object-btn');
+  const expandRefsBtn = document.getElementById('expand-refs-btn');
+  const closeRefPickerBtn = document.getElementById('close-ref-picker-btn');
+  const refPickerModal = document.getElementById('ref-picker-modal');
+  const refPickerList = document.getElementById('ref-picker-list');
+
+  if (insertCharacterBtn) {
+    insertCharacterBtn.addEventListener('click', () => openRefPicker('character'));
+  }
+  if (insertLocationBtn) {
+    insertLocationBtn.addEventListener('click', () => openRefPicker('location'));
+  }
+  if (insertObjectBtn) {
+    insertObjectBtn.addEventListener('click', () => openRefPicker('object'));
+  }
+  if (expandRefsBtn) {
+    expandRefsBtn.addEventListener('click', expandAndCopy);
+  }
+  if (closeRefPickerBtn) {
+    closeRefPickerBtn.addEventListener('click', closeRefPicker);
+  }
+  if (refPickerModal) {
+    refPickerModal.addEventListener('click', (e) => {
+      if (e.target === refPickerModal) {
+        closeRefPicker();
+      }
+    });
+  }
+  if (refPickerList) {
+    refPickerList.addEventListener('click', (e) => {
+      const item = e.target.closest('.ref-picker-item');
+      if (item) {
+        insertReference(item.dataset.name);
+      }
+    });
+  }
 
   // Title editing
   shotTitle.addEventListener('click', startTitleEdit);

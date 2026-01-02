@@ -33,6 +33,30 @@ function getSharesFile() {
   return path.join(getProjectDir(), 'shares.json');
 }
 
+function getCharactersDir() {
+  return path.join(getProjectDir(), 'characters');
+}
+
+function getLocationsDir() {
+  return path.join(getProjectDir(), 'locations');
+}
+
+function getObjectsDir() {
+  return path.join(getProjectDir(), 'objects');
+}
+
+function getCharactersDataFile() {
+  return path.join(getProjectDir(), 'characters-data.json');
+}
+
+function getLocationsDataFile() {
+  return path.join(getProjectDir(), 'locations-data.json');
+}
+
+function getObjectsDataFile() {
+  return path.join(getProjectDir(), 'objects-data.json');
+}
+
 // ============ SHARE TOKEN HELPERS ============
 
 // Generate a 16-character share token
@@ -220,6 +244,21 @@ app.use('/shots', (req, res, next) => {
   express.static(getShotsDir())(req, res, next);
 });
 
+// Dynamic characters static serving
+app.use('/characters', (req, res, next) => {
+  express.static(getCharactersDir())(req, res, next);
+});
+
+// Dynamic locations static serving
+app.use('/locations', (req, res, next) => {
+  express.static(getLocationsDir())(req, res, next);
+});
+
+// Dynamic objects static serving
+app.use('/objects', (req, res, next) => {
+  express.static(getObjectsDir())(req, res, next);
+});
+
 // Multer storage configuration for file uploads
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -260,6 +299,24 @@ const DEFAULT_STORYBOARD = {
   cards: []
 };
 
+// Default characters data
+const DEFAULT_CHARACTERS = {
+  version: 1,
+  items: []
+};
+
+// Default locations data
+const DEFAULT_LOCATIONS = {
+  version: 1,
+  items: []
+};
+
+// Default objects data
+const DEFAULT_OBJECTS = {
+  version: 1,
+  items: []
+};
+
 // Initialize project directory and storyboard file
 async function initializeData() {
   try {
@@ -271,12 +328,42 @@ async function initializeData() {
 
     // Ensure active project directory and shots folder exist
     await fs.mkdir(getShotsDir(), { recursive: true });
+    
+    // Ensure characters, locations, and objects directories exist
+    await fs.mkdir(getCharactersDir(), { recursive: true });
+    await fs.mkdir(getLocationsDir(), { recursive: true });
+    await fs.mkdir(getObjectsDir(), { recursive: true });
 
+    // Initialize storyboard data file
     try {
       await fs.access(getStoryboardFile());
     } catch {
       await fs.writeFile(getStoryboardFile(), JSON.stringify(DEFAULT_STORYBOARD, null, 2));
       console.log(`Created default storyboard-data.json for project: ${activeProject}`);
+    }
+    
+    // Initialize characters data file
+    try {
+      await fs.access(getCharactersDataFile());
+    } catch {
+      await fs.writeFile(getCharactersDataFile(), JSON.stringify(DEFAULT_CHARACTERS, null, 2));
+      console.log(`Created default characters-data.json for project: ${activeProject}`);
+    }
+    
+    // Initialize locations data file
+    try {
+      await fs.access(getLocationsDataFile());
+    } catch {
+      await fs.writeFile(getLocationsDataFile(), JSON.stringify(DEFAULT_LOCATIONS, null, 2));
+      console.log(`Created default locations-data.json for project: ${activeProject}`);
+    }
+    
+    // Initialize objects data file
+    try {
+      await fs.access(getObjectsDataFile());
+    } catch {
+      await fs.writeFile(getObjectsDataFile(), JSON.stringify(DEFAULT_OBJECTS, null, 2));
+      console.log(`Created default objects-data.json for project: ${activeProject}`);
     }
   } catch (err) {
     console.error('Error initializing data:', err);
@@ -319,6 +406,58 @@ async function readStoryboard() {
 // Helper: Write storyboard data
 async function writeStoryboard(data) {
   await fs.writeFile(getStoryboardFile(), JSON.stringify(data, null, 2));
+}
+
+// Helper: Read characters data
+async function readCharacters() {
+  try {
+    const data = await fs.readFile(getCharactersDataFile(), 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return DEFAULT_CHARACTERS;
+  }
+}
+
+// Helper: Write characters data
+async function writeCharacters(data) {
+  await fs.writeFile(getCharactersDataFile(), JSON.stringify(data, null, 2));
+}
+
+// Helper: Read locations data
+async function readLocations() {
+  try {
+    const data = await fs.readFile(getLocationsDataFile(), 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return DEFAULT_LOCATIONS;
+  }
+}
+
+// Helper: Write locations data
+async function writeLocations(data) {
+  await fs.writeFile(getLocationsDataFile(), JSON.stringify(data, null, 2));
+}
+
+// Helper: Read objects data
+async function readObjects() {
+  try {
+    const data = await fs.readFile(getObjectsDataFile(), 'utf-8');
+    return JSON.parse(data);
+  } catch {
+    return DEFAULT_OBJECTS;
+  }
+}
+
+// Helper: Write objects data
+async function writeObjects(data) {
+  await fs.writeFile(getObjectsDataFile(), JSON.stringify(data, null, 2));
+}
+
+// Helper: Build entity folder name (for characters/locations/objects - no position prefix)
+// Format: Alucard_a3f8b2c1
+function buildEntityFolderName(name, id) {
+  const nameSlug = slugifyForFolder(name);
+  return `${nameSlug}_${id}`;
 }
 
 // Helper: Generate 8-character unique ID
@@ -1425,9 +1564,1019 @@ app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
   }
 });
 
+// ============ CHARACTERS ENDPOINTS ============
+
+// GET /api/characters - List all characters
+app.get('/api/characters', async (req, res) => {
+  try {
+    const data = await readCharacters();
+    res.json(data);
+  } catch (err) {
+    console.error('Error reading characters:', err);
+    res.status(500).json({ error: 'Failed to read characters data' });
+  }
+});
+
+// POST /api/characters - Create a new character
+app.post('/api/characters', async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+
+    const id = generateShortId();
+    const folderName = buildEntityFolderName(name.trim(), id);
+    const folderPath = path.join(getCharactersDir(), folderName);
+
+    // Create folder structure
+    await fs.mkdir(path.join(folderPath, 'images'), { recursive: true });
+
+    // Create template description.md
+    const descriptionContent = `# ${name}
+
+## Appearance
+
+[Describe physical features, clothing, distinctive characteristics]
+
+## Personality
+
+[Key personality traits relevant to visual representation]
+
+## Visual Notes
+
+[Specific details for AI image generation - colors, textures, style cues]
+`;
+
+    await fs.writeFile(path.join(folderPath, 'description.md'), descriptionContent);
+
+    const newItem = {
+      id,
+      name: name.trim(),
+      folderName,
+      thumbnailPath: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const data = await readCharacters();
+    data.items.push(newItem);
+    await writeCharacters(data);
+
+    console.log(`  Created character: ${name}`);
+
+    res.json(newItem);
+  } catch (err) {
+    console.error('Error creating character:', err);
+    res.status(500).json({ error: 'Failed to create character' });
+  }
+});
+
+// PUT /api/characters/reorder - Reorder characters
+app.put('/api/characters/reorder', async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids)) {
+      return res.status(400).json({ error: 'ids must be an array' });
+    }
+
+    const data = await readCharacters();
+    
+    // Create a map for quick lookup
+    const itemMap = new Map(data.items.map(item => [item.id, item]));
+    
+    // Reconstruct items array in new order
+    const newItems = [];
+    ids.forEach(id => {
+      if (itemMap.has(id)) {
+        newItems.push(itemMap.get(id));
+        itemMap.delete(id);
+      }
+    });
+    
+    // Add any remaining items (in case some were missing from the ids list)
+    for (const item of itemMap.values()) {
+      newItems.push(item);
+    }
+    
+    data.items = newItems;
+    await writeCharacters(data);
+    
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error reordering characters:', err);
+    res.status(500).json({ error: 'Failed to reorder characters' });
+  }
+});
+
+// GET /api/characters/:id - Get character details with files
+app.get('/api/characters/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = await readCharacters();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+
+    const charDir = path.join(getCharactersDir(), item.folderName);
+    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const images = await getFilesInDir(path.join(charDir, 'images'), imageExtensions);
+
+    // Read description
+    let description = '';
+    try {
+      description = await fs.readFile(path.join(charDir, 'description.md'), 'utf-8');
+    } catch { }
+
+    res.json({
+      ...item,
+      images: images.map(f => `characters/${item.folderName}/images/${f}`),
+      description
+    });
+  } catch (err) {
+    console.error('Error getting character:', err);
+    res.status(500).json({ error: 'Failed to get character details' });
+  }
+});
+
+// PUT /api/characters/:id - Update character (name, thumbnail)
+app.put('/api/characters/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, thumbnailPath } = req.body;
+
+    const data = await readCharacters();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+
+    const oldName = item.name;
+    const newName = name !== undefined ? name.trim() : oldName;
+
+    // Update thumbnail if provided
+    if (thumbnailPath !== undefined) item.thumbnailPath = thumbnailPath;
+    item.updatedAt = new Date().toISOString();
+
+    // Rename folder and update description if name changed
+    if (name !== undefined && newName !== oldName) {
+      const oldFolderPath = path.join(getCharactersDir(), item.folderName);
+      const newFolderName = buildEntityFolderName(newName, id);
+      const newFolderPath = path.join(getCharactersDir(), newFolderName);
+
+      // Rename the folder
+      await fs.rename(oldFolderPath, newFolderPath);
+      
+      // Update the description.md header
+      const descPath = path.join(newFolderPath, 'description.md');
+      try {
+        let desc = await fs.readFile(descPath, 'utf-8');
+        // Replace the first header with new name
+        desc = desc.replace(/^# .+$/m, `# ${newName}`);
+        await fs.writeFile(descPath, desc);
+      } catch (e) {
+        console.warn('Could not update description header:', e.message);
+      }
+
+      item.folderName = newFolderName;
+      item.name = newName;
+
+      // Update thumbnail path if it exists
+      if (item.thumbnailPath) {
+        const filename = item.thumbnailPath.split('/').pop();
+        item.thumbnailPath = `characters/${newFolderName}/images/${filename}`;
+      }
+      
+      console.log(`  Renamed character: ${oldName} → ${newName}`);
+    } else {
+      item.name = newName;
+    }
+
+    await writeCharacters(data);
+
+    res.json(item);
+  } catch (err) {
+    console.error('Error updating character:', err);
+    res.status(500).json({ error: 'Failed to update character' });
+  }
+});
+
+// DELETE /api/characters/:id - Delete character
+app.delete('/api/characters/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { deleteFolder } = req.query;
+
+    const data = await readCharacters();
+    const itemIndex = data.items.findIndex(c => c.id === id);
+
+    if (itemIndex === -1) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+
+    const item = data.items[itemIndex];
+
+    // Optionally delete folder
+    if (deleteFolder === 'true') {
+      const folderPath = path.join(getCharactersDir(), item.folderName);
+      await fs.rm(folderPath, { recursive: true, force: true });
+      console.log(`  Deleted character folder: ${item.folderName}`);
+    }
+
+    data.items.splice(itemIndex, 1);
+    await writeCharacters(data);
+
+    console.log(`  Deleted character: ${item.name}`);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting character:', err);
+    res.status(500).json({ error: 'Failed to delete character' });
+  }
+});
+
+// PUT /api/characters/:id/description - Save description.md
+app.put('/api/characters/:id/description', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { content } = req.body;
+
+    const data = await readCharacters();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+
+    const descPath = path.join(getCharactersDir(), item.folderName, 'description.md');
+    await fs.writeFile(descPath, content);
+
+    item.updatedAt = new Date().toISOString();
+    await writeCharacters(data);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error saving character description:', err);
+    res.status(500).json({ error: 'Failed to save description' });
+  }
+});
+
+// POST /api/characters/:id/upload/images - Upload images to character
+app.post('/api/characters/:id/upload/images', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const data = await readCharacters();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+
+    const uploadDir = path.join(getCharactersDir(), item.folderName, 'images');
+    await fs.mkdir(uploadDir, { recursive: true });
+
+    req.uploadDir = uploadDir;
+    req.uploadType = 'images';
+
+    upload.array('files', 20)(req, res, async (err) => {
+      if (err) {
+        console.error('Upload error:', err);
+        return res.status(400).json({ error: err.message });
+      }
+
+      const uploadedFiles = req.files.map(f => ({
+        filename: f.filename,
+        path: `characters/${item.folderName}/images/${f.filename}`,
+        size: f.size
+      }));
+
+      console.log(`  Uploaded ${uploadedFiles.length} images to character ${item.name}`);
+
+      // Auto-set thumbnail if not set
+      if (!item.thumbnailPath && uploadedFiles.length > 0) {
+        item.thumbnailPath = uploadedFiles[0].path;
+        item.updatedAt = new Date().toISOString();
+        await writeCharacters(data);
+        console.log(`  Auto-set thumbnail for ${item.name} to ${item.thumbnailPath}`);
+      }
+
+      res.json({
+        success: true,
+        files: uploadedFiles
+      });
+    });
+  } catch (err) {
+    console.error('Error preparing character upload:', err);
+    res.status(500).json({ error: 'Failed to upload files' });
+  }
+});
+
+// PUT /api/characters/reorder - Reorder characters
+app.put('/api/characters/reorder', async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids)) {
+      return res.status(400).json({ error: 'ids must be an array' });
+    }
+
+    const data = await readCharacters();
+    
+    // Create a map for quick lookup
+    const itemMap = new Map(data.items.map(item => [item.id, item]));
+    
+    // Reconstruct items array in new order
+    const newItems = [];
+    ids.forEach(id => {
+      if (itemMap.has(id)) {
+        newItems.push(itemMap.get(id));
+        itemMap.delete(id);
+      }
+    });
+    
+    // Add any remaining items (in case some were missing from the ids list)
+    for (const item of itemMap.values()) {
+      newItems.push(item);
+    }
+    
+    data.items = newItems;
+    await writeCharacters(data);
+    
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error reordering characters:', err);
+    res.status(500).json({ error: 'Failed to reorder characters' });
+  }
+});
+
+// ============ LOCATIONS ENDPOINTS ============
+
+// GET /api/locations - List all locations
+app.get('/api/locations', async (req, res) => {
+  try {
+    const data = await readLocations();
+    res.json(data);
+  } catch (err) {
+    console.error('Error reading locations:', err);
+    res.status(500).json({ error: 'Failed to read locations data' });
+  }
+});
+
+// POST /api/locations - Create a new location
+app.post('/api/locations', async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+
+    const id = generateShortId();
+    const folderName = buildEntityFolderName(name.trim(), id);
+    const folderPath = path.join(getLocationsDir(), folderName);
+
+    // Create folder structure
+    await fs.mkdir(path.join(folderPath, 'images'), { recursive: true });
+
+    // Create template description.md
+    const descriptionContent = `# ${name}
+
+## Setting
+
+[Describe the environment, architecture, key features]
+
+## Atmosphere
+
+[Mood, lighting, time of day, weather conditions]
+
+## Visual Notes
+
+[Specific details for AI image generation - colors, textures, style cues]
+`;
+
+    await fs.writeFile(path.join(folderPath, 'description.md'), descriptionContent);
+
+    const newItem = {
+      id,
+      name: name.trim(),
+      folderName,
+      thumbnailPath: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const data = await readLocations();
+    data.items.push(newItem);
+    await writeLocations(data);
+
+    console.log(`  Created location: ${name}`);
+
+    res.json(newItem);
+  } catch (err) {
+    console.error('Error creating location:', err);
+    res.status(500).json({ error: 'Failed to create location' });
+  }
+});
+
+// PUT /api/locations/reorder - Reorder locations
+app.put('/api/locations/reorder', async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids)) {
+      return res.status(400).json({ error: 'ids must be an array' });
+    }
+
+    const data = await readLocations();
+    
+    // Create a map for quick lookup
+    const itemMap = new Map(data.items.map(item => [item.id, item]));
+    
+    // Reconstruct items array in new order
+    const newItems = [];
+    ids.forEach(id => {
+      if (itemMap.has(id)) {
+        newItems.push(itemMap.get(id));
+        itemMap.delete(id);
+      }
+    });
+    
+    // Add any remaining items
+    for (const item of itemMap.values()) {
+      newItems.push(item);
+    }
+    
+    data.items = newItems;
+    await writeLocations(data);
+    
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error reordering locations:', err);
+    res.status(500).json({ error: 'Failed to reorder locations' });
+  }
+});
+
+// GET /api/locations/:id - Get location details with files
+app.get('/api/locations/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = await readLocations();
+    const item = data.items.find(l => l.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+
+    const locDir = path.join(getLocationsDir(), item.folderName);
+    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const images = await getFilesInDir(path.join(locDir, 'images'), imageExtensions);
+
+    // Read description
+    let description = '';
+    try {
+      description = await fs.readFile(path.join(locDir, 'description.md'), 'utf-8');
+    } catch { }
+
+    res.json({
+      ...item,
+      images: images.map(f => `locations/${item.folderName}/images/${f}`),
+      description
+    });
+  } catch (err) {
+    console.error('Error getting location:', err);
+    res.status(500).json({ error: 'Failed to get location details' });
+  }
+});
+
+// PUT /api/locations/:id - Update location (name, thumbnail)
+app.put('/api/locations/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, thumbnailPath } = req.body;
+
+    const data = await readLocations();
+    const item = data.items.find(l => l.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+
+    const oldName = item.name;
+    const newName = name !== undefined ? name.trim() : oldName;
+
+    // Update thumbnail if provided
+    if (thumbnailPath !== undefined) item.thumbnailPath = thumbnailPath;
+    item.updatedAt = new Date().toISOString();
+
+    // Rename folder and update description if name changed
+    if (name !== undefined && newName !== oldName) {
+      const oldFolderPath = path.join(getLocationsDir(), item.folderName);
+      const newFolderName = buildEntityFolderName(newName, id);
+      const newFolderPath = path.join(getLocationsDir(), newFolderName);
+
+      // Rename the folder
+      await fs.rename(oldFolderPath, newFolderPath);
+      
+      // Update the description.md header
+      const descPath = path.join(newFolderPath, 'description.md');
+      try {
+        let desc = await fs.readFile(descPath, 'utf-8');
+        desc = desc.replace(/^# .+$/m, `# ${newName}`);
+        await fs.writeFile(descPath, desc);
+      } catch (e) {
+        console.warn('Could not update description header:', e.message);
+      }
+
+      item.folderName = newFolderName;
+      item.name = newName;
+
+      // Update thumbnail path if it exists
+      if (item.thumbnailPath) {
+        const filename = item.thumbnailPath.split('/').pop();
+        item.thumbnailPath = `locations/${newFolderName}/images/${filename}`;
+      }
+      
+      console.log(`  Renamed location: ${oldName} → ${newName}`);
+    } else {
+      item.name = newName;
+    }
+
+    await writeLocations(data);
+
+    res.json(item);
+  } catch (err) {
+    console.error('Error updating location:', err);
+    res.status(500).json({ error: 'Failed to update location' });
+  }
+});
+
+// DELETE /api/locations/:id - Delete location
+app.delete('/api/locations/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { deleteFolder } = req.query;
+
+    const data = await readLocations();
+    const itemIndex = data.items.findIndex(l => l.id === id);
+
+    if (itemIndex === -1) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+
+    const item = data.items[itemIndex];
+
+    // Optionally delete folder
+    if (deleteFolder === 'true') {
+      const folderPath = path.join(getLocationsDir(), item.folderName);
+      await fs.rm(folderPath, { recursive: true, force: true });
+      console.log(`  Deleted location folder: ${item.folderName}`);
+    }
+
+    data.items.splice(itemIndex, 1);
+    await writeLocations(data);
+
+    console.log(`  Deleted location: ${item.name}`);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting location:', err);
+    res.status(500).json({ error: 'Failed to delete location' });
+  }
+});
+
+// PUT /api/locations/:id/description - Save description.md
+app.put('/api/locations/:id/description', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { content } = req.body;
+
+    const data = await readLocations();
+    const item = data.items.find(l => l.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+
+    const descPath = path.join(getLocationsDir(), item.folderName, 'description.md');
+    await fs.writeFile(descPath, content);
+
+    item.updatedAt = new Date().toISOString();
+    await writeLocations(data);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error saving location description:', err);
+    res.status(500).json({ error: 'Failed to save description' });
+  }
+});
+
+// POST /api/locations/:id/upload/images - Upload images to location
+app.post('/api/locations/:id/upload/images', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const data = await readLocations();
+    const item = data.items.find(l => l.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+
+    const uploadDir = path.join(getLocationsDir(), item.folderName, 'images');
+    await fs.mkdir(uploadDir, { recursive: true });
+
+    req.uploadDir = uploadDir;
+    req.uploadType = 'images';
+
+    upload.array('files', 20)(req, res, async (err) => {
+      if (err) {
+        console.error('Upload error:', err);
+        return res.status(400).json({ error: err.message });
+      }
+
+      const uploadedFiles = req.files.map(f => ({
+        filename: f.filename,
+        path: `locations/${item.folderName}/images/${f.filename}`,
+        size: f.size
+      }));
+
+      console.log(`  Uploaded ${uploadedFiles.length} images to location ${item.name}`);
+
+      // Auto-set thumbnail if not set
+      if (!item.thumbnailPath && uploadedFiles.length > 0) {
+        item.thumbnailPath = uploadedFiles[0].path;
+        item.updatedAt = new Date().toISOString();
+        await writeLocations(data);
+        console.log(`  Auto-set thumbnail for ${item.name} to ${item.thumbnailPath}`);
+      }
+
+      res.json({
+        success: true,
+        files: uploadedFiles
+      });
+    });
+  } catch (err) {
+    console.error('Error preparing location upload:', err);
+    res.status(500).json({ error: 'Failed to upload files' });
+  }
+});
+
+
+
+// ============ OBJECTS ENDPOINTS ============
+
+// GET /api/objects - List all objects
+app.get('/api/objects', async (req, res) => {
+  try {
+    const data = await readObjects();
+    res.json(data);
+  } catch (err) {
+    console.error('Error reading objects:', err);
+    res.status(500).json({ error: 'Failed to read objects data' });
+  }
+});
+
+// PUT /api/objects/reorder - Reorder objects
+app.put('/api/objects/reorder', async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids)) {
+      return res.status(400).json({ error: 'ids must be an array' });
+    }
+
+    const data = await readObjects();
+    
+    // Create a map for quick lookup
+    const itemMap = new Map(data.items.map(item => [item.id, item]));
+    
+    // Reconstruct items array in new order
+    const newItems = [];
+    ids.forEach(id => {
+      if (itemMap.has(id)) {
+        newItems.push(itemMap.get(id));
+        itemMap.delete(id);
+      }
+    });
+    
+    // Add any remaining items
+    for (const item of itemMap.values()) {
+      newItems.push(item);
+    }
+    
+    data.items = newItems;
+    await writeObjects(data);
+    
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error reordering objects:', err);
+    res.status(500).json({ error: 'Failed to reorder objects' });
+  }
+});
+
+// POST /api/objects - Create a new object
+app.post('/api/objects', async (req, res) => {
+  try {
+    const { name } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+
+    const id = generateShortId();
+    const folderName = buildEntityFolderName(name.trim(), id);
+    const folderPath = path.join(getObjectsDir(), folderName);
+
+    // Create folder structure
+    await fs.mkdir(path.join(folderPath, 'images'), { recursive: true });
+
+    // Create template description.md
+    const descriptionContent = `# ${name}
+
+## Description
+
+[Describe the object, its purpose, and significance]
+
+## Physical Details
+
+[Size, material, color, texture, distinguishing features]
+
+## Visual Notes
+
+[Specific details for AI image generation - lighting, angles, style cues]
+`;
+
+    await fs.writeFile(path.join(folderPath, 'description.md'), descriptionContent);
+
+    const newItem = {
+      id,
+      name: name.trim(),
+      folderName,
+      thumbnailPath: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    const data = await readObjects();
+    data.items.push(newItem);
+    await writeObjects(data);
+
+    console.log(`  Created object: ${name}`);
+
+    res.json(newItem);
+  } catch (err) {
+    console.error('Error creating object:', err);
+    res.status(500).json({ error: 'Failed to create object' });
+  }
+});
+
+// GET /api/objects/:id - Get object details with files
+app.get('/api/objects/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = await readObjects();
+    const item = data.items.find(o => o.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Object not found' });
+    }
+
+    const objDir = path.join(getObjectsDir(), item.folderName);
+    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const images = await getFilesInDir(path.join(objDir, 'images'), imageExtensions);
+
+    // Read description
+    let description = '';
+    try {
+      description = await fs.readFile(path.join(objDir, 'description.md'), 'utf-8');
+    } catch { }
+
+    res.json({
+      ...item,
+      images: images.map(f => `objects/${item.folderName}/images/${f}`),
+      description
+    });
+  } catch (err) {
+    console.error('Error getting object:', err);
+    res.status(500).json({ error: 'Failed to get object details' });
+  }
+});
+
+// PUT /api/objects/:id - Update object (name, thumbnail)
+app.put('/api/objects/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, thumbnailPath } = req.body;
+
+    const data = await readObjects();
+    const item = data.items.find(o => o.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Object not found' });
+    }
+
+    const oldName = item.name;
+    const newName = name !== undefined ? name.trim() : oldName;
+
+    // Update thumbnail if provided
+    if (thumbnailPath !== undefined) item.thumbnailPath = thumbnailPath;
+    item.updatedAt = new Date().toISOString();
+
+    // Rename folder and update description if name changed
+    if (name !== undefined && newName !== oldName) {
+      const oldFolderPath = path.join(getObjectsDir(), item.folderName);
+      const newFolderName = buildEntityFolderName(newName, id);
+      const newFolderPath = path.join(getObjectsDir(), newFolderName);
+
+      // Rename the folder
+      await fs.rename(oldFolderPath, newFolderPath);
+      
+      // Update the description.md header
+      const descPath = path.join(newFolderPath, 'description.md');
+      try {
+        let desc = await fs.readFile(descPath, 'utf-8');
+        desc = desc.replace(/^# .+$/m, `# ${newName}`);
+        await fs.writeFile(descPath, desc);
+      } catch (e) {
+        console.warn('Could not update description header:', e.message);
+      }
+
+      item.folderName = newFolderName;
+      item.name = newName;
+
+      // Update thumbnail path if it exists
+      if (item.thumbnailPath) {
+        const filename = item.thumbnailPath.split('/').pop();
+        item.thumbnailPath = `objects/${newFolderName}/images/${filename}`;
+      }
+      
+      console.log(`  Renamed object: ${oldName} → ${newName}`);
+    } else {
+      item.name = newName;
+    }
+
+    await writeObjects(data);
+
+    res.json(item);
+  } catch (err) {
+    console.error('Error updating object:', err);
+    res.status(500).json({ error: 'Failed to update object' });
+  }
+});
+
+// DELETE /api/objects/:id - Delete object
+app.delete('/api/objects/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { deleteFolder } = req.query;
+
+    const data = await readObjects();
+    const itemIndex = data.items.findIndex(o => o.id === id);
+
+    if (itemIndex === -1) {
+      return res.status(404).json({ error: 'Object not found' });
+    }
+
+    const item = data.items[itemIndex];
+
+    // Optionally delete folder
+    if (deleteFolder === 'true') {
+      const folderPath = path.join(getObjectsDir(), item.folderName);
+      await fs.rm(folderPath, { recursive: true, force: true });
+      console.log(`  Deleted object folder: ${item.folderName}`);
+    }
+
+    data.items.splice(itemIndex, 1);
+    await writeObjects(data);
+
+    console.log(`  Deleted object: ${item.name}`);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting object:', err);
+    res.status(500).json({ error: 'Failed to delete object' });
+  }
+});
+
+// PUT /api/objects/:id/description - Save description.md
+app.put('/api/objects/:id/description', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { content } = req.body;
+
+    const data = await readObjects();
+    const item = data.items.find(o => o.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Object not found' });
+    }
+
+    const descPath = path.join(getObjectsDir(), item.folderName, 'description.md');
+    await fs.writeFile(descPath, content);
+
+    item.updatedAt = new Date().toISOString();
+    await writeObjects(data);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error saving object description:', err);
+    res.status(500).json({ error: 'Failed to save description' });
+  }
+});
+
+// POST /api/objects/:id/upload/images - Upload images to object
+app.post('/api/objects/:id/upload/images', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const data = await readObjects();
+    const item = data.items.find(o => o.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Object not found' });
+    }
+
+    const uploadDir = path.join(getObjectsDir(), item.folderName, 'images');
+    await fs.mkdir(uploadDir, { recursive: true });
+
+    req.uploadDir = uploadDir;
+    req.uploadType = 'images';
+
+    upload.array('files', 20)(req, res, async (err) => {
+      if (err) {
+        console.error('Upload error:', err);
+        return res.status(400).json({ error: err.message });
+      }
+
+      const uploadedFiles = req.files.map(f => ({
+        filename: f.filename,
+        path: `objects/${item.folderName}/images/${f.filename}`,
+        size: f.size
+      }));
+
+      console.log(`  Uploaded ${uploadedFiles.length} images to object ${item.name}`);
+
+      // Auto-set thumbnail if not set
+      if (!item.thumbnailPath && uploadedFiles.length > 0) {
+        item.thumbnailPath = uploadedFiles[0].path;
+        item.updatedAt = new Date().toISOString();
+        await writeObjects(data);
+        console.log(`  Auto-set thumbnail for ${item.name} to ${item.thumbnailPath}`);
+      }
+
+      res.json({
+        success: true,
+        files: uploadedFiles
+      });
+    });
+  } catch (err) {
+    console.error('Error preparing object upload:', err);
+    res.status(500).json({ error: 'Failed to upload files' });
+  }
+});
+
+// PUT /api/objects/reorder - Reorder objects
+app.put('/api/objects/reorder', async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids)) {
+      return res.status(400).json({ error: 'ids must be an array' });
+    }
+
+    const data = await readObjects();
+    
+    // Create a map for quick lookup
+    const itemMap = new Map(data.items.map(item => [item.id, item]));
+    
+    // Reconstruct items array in new order
+    const newItems = [];
+    ids.forEach(id => {
+      if (itemMap.has(id)) {
+        newItems.push(itemMap.get(id));
+        itemMap.delete(id);
+      }
+    });
+    
+    // Add any remaining items
+    for (const item of itemMap.values()) {
+      newItems.push(item);
+    }
+    
+    data.items = newItems;
+    await writeObjects(data);
+    
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error reordering objects:', err);
+    res.status(500).json({ error: 'Failed to reorder objects' });
+  }
+});
+
 // Start server
 initializeData().then(async () => {
-  await initializeWatchers();
+  // await initializeWatchers(); // Watchers not implemented, using upload logic instead
   app.listen(PORT, () => {
     console.log(`\n  Storyboard Tool`);
     console.log(`  ─────────────────────────────`);

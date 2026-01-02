@@ -348,6 +348,366 @@ const API = {
       throw new Error('Failed to delete snapshot');
     }
     return response.json();
+  },
+
+  // ============ CHARACTERS ENDPOINTS ============
+
+  /**
+   * Get all characters
+   */
+  async getCharacters() {
+    const response = await fetch('/api/characters');
+    if (!response.ok) {
+      throw new Error('Failed to fetch characters');
+    }
+    return response.json();
+  },
+
+  /**
+   * Create a new character
+   */
+  async createCharacter(name) {
+    const response = await fetch('/api/characters', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to create character');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get character details
+   */
+  async getCharacter(id) {
+    const response = await fetch(`/api/characters/${encodeURIComponent(id)}`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch character details');
+    }
+    return response.json();
+  },
+
+  /**
+   * Update character (name, thumbnail)
+   */
+  async updateCharacter(id, data) {
+    const response = await fetch(`/api/characters/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    if (!response.ok) {
+      throw new Error('Failed to update character');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete a character
+   */
+  async deleteCharacter(id, deleteFolder = false) {
+    const response = await fetch(
+      `/api/characters/${encodeURIComponent(id)}?deleteFolder=${deleteFolder}`,
+      { method: 'DELETE' }
+    );
+    if (!response.ok) {
+      throw new Error('Failed to delete character');
+    }
+    return response.json();
+  },
+
+  /**
+   * Save character description
+   */
+  async saveCharacterDescription(id, content) {
+    const response = await fetch(`/api/characters/${encodeURIComponent(id)}/description`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to save description');
+    }
+    return response.json();
+  },
+
+  /**
+   * Upload images to a character
+   */
+  async uploadCharacterImages(id, files) {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+
+    const response = await fetch(`/api/characters/${encodeURIComponent(id)}/upload/images`, {
+      method: 'POST',
+      body: formData
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to upload files');
+    }
+    return response.json();
+  },
+
+  /**
+   * Reorder characters
+   */
+  async reorderCharacters(ids) {
+    const response = await fetch('/api/characters/reorder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to reorder characters');
+    }
+    return response.json();
+  },
+
+  // ============ LOCATIONS ENDPOINTS ============
+
+  /**
+   * Get all locations
+   */
+  async getLocations() {
+    const response = await fetch('/api/locations');
+    if (!response.ok) {
+      throw new Error('Failed to fetch locations');
+    }
+    return response.json();
+  },
+
+  /**
+   * Create a new location
+   */
+  async createLocation(name) {
+    const response = await fetch('/api/locations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to create location');
+    }
+    return response.json();
+  },
+
+  /**
+   * Reorder locations
+   */
+  async reorderLocations(ids) {
+    const response = await fetch('/api/locations/reorder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to reorder locations');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get location details
+   */
+  async getLocation(id) {
+    const response = await fetch(`/api/locations/${encodeURIComponent(id)}`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch location details');
+    }
+    return response.json();
+  },
+
+  /**
+   * Update location (name, thumbnail)
+   */
+  async updateLocation(id, data) {
+    const response = await fetch(`/api/locations/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    if (!response.ok) {
+      throw new Error('Failed to update location');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete a location
+   */
+  async deleteLocation(id, deleteFolder = false) {
+    const response = await fetch(
+      `/api/locations/${encodeURIComponent(id)}?deleteFolder=${deleteFolder}`,
+      { method: 'DELETE' }
+    );
+    if (!response.ok) {
+      throw new Error('Failed to delete location');
+    }
+    return response.json();
+  },
+
+  /**
+   * Save location description
+   */
+  async saveLocationDescription(id, content) {
+    const response = await fetch(`/api/locations/${encodeURIComponent(id)}/description`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to save description');
+    }
+    return response.json();
+  },
+
+  /**
+   * Upload images to a location
+   */
+  async uploadLocationImages(id, files) {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+
+    const response = await fetch(`/api/locations/${encodeURIComponent(id)}/upload/images`, {
+      method: 'POST',
+      body: formData
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to upload files');
+    }
+    return response.json();
+  },
+
+  // ============ OBJECTS API ============
+
+  /**
+   * Get all objects
+   */
+  async getObjects() {
+    const response = await fetch('/api/objects');
+    if (!response.ok) {
+      throw new Error('Failed to fetch objects');
+    }
+    return response.json();
+  },
+
+  /**
+   * Create a new object
+   */
+  async createObject(name) {
+    const response = await fetch('/api/objects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to create object');
+    }
+    return response.json();
+  },
+
+  /**
+   * Reorder objects
+   */
+  async reorderObjects(ids) {
+    const response = await fetch('/api/objects/reorder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to reorder objects');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get object details
+   */
+  async getObject(id) {
+    const response = await fetch(`/api/objects/${encodeURIComponent(id)}`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch object details');
+    }
+    return response.json();
+  },
+
+  /**
+   * Update object (name, thumbnail)
+   */
+  async updateObject(id, data) {
+    const response = await fetch(`/api/objects/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    if (!response.ok) {
+      throw new Error('Failed to update object');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete an object
+   */
+  async deleteObject(id, deleteFolder = false) {
+    const response = await fetch(
+      `/api/objects/${encodeURIComponent(id)}?deleteFolder=${deleteFolder}`,
+      { method: 'DELETE' }
+    );
+    if (!response.ok) {
+      throw new Error('Failed to delete object');
+    }
+    return response.json();
+  },
+
+  /**
+   * Save object description
+   */
+  async saveObjectDescription(id, content) {
+    const response = await fetch(`/api/objects/${encodeURIComponent(id)}/description`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content })
+    });
+    if (!response.ok) {
+      throw new Error('Failed to save description');
+    }
+    return response.json();
+  },
+
+  /**
+   * Upload images to an object
+   */
+  async uploadObjectImages(id, files) {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+
+    const response = await fetch(`/api/objects/${encodeURIComponent(id)}/upload/images`, {
+      method: 'POST',
+      body: formData
+    });
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to upload files');
+    }
+    return response.json();
   }
 };
 
