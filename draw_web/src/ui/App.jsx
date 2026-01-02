@@ -160,23 +160,42 @@ export default function App() {
         <Excalidraw excalidrawAPI={(api) => (excalidrawRef.current = api)} initialData={initialData} />
       </div>
 
-      {/* Toggle button - always visible */}
-      <button
-        onClick={() => setBarVisible(!barVisible)}
+      {/* Toggle button - Excalidraw island style, bottom left next to zoom/undo */}
+      <div
         style={{
-          ...btnStyle,
           position: "absolute",
           bottom: barVisible ? 52 : 12,
-          right: 12,
-          padding: "4px 10px",
-          fontSize: 12,
-          opacity: 0.8,
-          zIndex: 10,
+          left: 290,
+          zIndex: 4,
+          display: "flex",
+          alignItems: "center",
+          background: "#fff",
+          borderRadius: 10,
+          boxShadow: "0 0 0 1px rgba(0,0,0,0.05), 0 4px 16px rgba(0,0,0,0.12)",
+          padding: "4px",
         }}
-        title={barVisible ? "Hide toolbar" : "Show toolbar"}
       >
-        {barVisible ? "▼" : "▲"} Files
-      </button>
+        <button
+          onClick={() => setBarVisible(!barVisible)}
+          style={{
+            background: "transparent",
+            border: "none",
+            borderRadius: 6,
+            padding: "6px 10px",
+            fontSize: 14,
+            fontFamily: "Assistant, system-ui, sans-serif",
+            cursor: "pointer",
+            color: "#1e1e1e",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+          }}
+          title={barVisible ? "Hide toolbar" : "Show toolbar"}
+        >
+          <span style={{ fontSize: 10 }}>{barVisible ? "▼" : "▲"}</span>
+          Files
+        </button>
+      </div>
 
       {/* Toolbar */}
       {barVisible && (
