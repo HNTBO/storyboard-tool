@@ -6,43 +6,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Locations - Storyboard Tool</title>
   <link rel="stylesheet" href="/css/styles.css">
+  <!-- Adobe Fonts: Futura PT -->
+
+  <!-- Google Fonts: Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap"
-    rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 
 <body>
   <header class="header">
-    <div class="header__project">
-      <select id="project-select" class="project-select">
-        <option value="">Loading...</option>
-      </select>
-      <button id="new-project-btn" class="btn btn--small" title="New Project">+</button>
-    </div>
-    <nav class="main-nav">
+    <nav class="header__nav main-nav">
       <a href="storyboard.html" class="main-nav__link">Storyboard</a>
       <a href="characters.html" class="main-nav__link">Characters</a>
       <a href="locations.html" class="main-nav__link main-nav__link--active">Locations</a>
       <a href="objects.html" class="main-nav__link">Objects</a>
     </nav>
     <h1 class="header__title" id="project-title">Loading...</h1>
-    <p class="header__subtitle">Locations</p>
-    <div class="header__controls">
-      <button id="add-item-btn" class="btn btn--primary">+ Add Location</button>
-      <div class="grid-controls">
-        <label>
-          Columns:
-          <select id="columns-select">
-            <option value="3">3</option>
-            <option value="4">4</option>
-            <option value="5" selected>5</option>
-            <option value="6">6</option>
-            <option value="8">8</option>
-          </select>
-        </label>
-      </div>
+    <div class="header__icons">
+      <button id="settings-btn" class="icon-btn" title="Settings (Ctrl+,)">
+        <i data-lucide="settings"></i>
+      </button>
     </div>
   </header>
 
@@ -101,6 +85,128 @@
     </div>
   </div>
 
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal">
+    <div class="modal__content modal__content--settings">
+      <button class="settings-close" id="close-settings-btn">×</button>
+      <div class="settings-layout">
+        <aside class="settings-sidebar">
+          <div class="settings-sidebar__section">Project</div>
+          <button class="settings-sidebar__item settings-sidebar__item--active" data-settings-tab="project">
+            <i data-lucide="folder"></i>
+            Project
+          </button>
+          <div class="settings-sidebar__section">Display</div>
+          <button class="settings-sidebar__item" data-settings-tab="storyboard">
+            <i data-lucide="layout-grid"></i>
+            Storyboard
+          </button>
+          <button class="settings-sidebar__item" data-settings-tab="characters">
+            <i data-lucide="users"></i>
+            Characters
+          </button>
+          <button class="settings-sidebar__item" data-settings-tab="locations">
+            <i data-lucide="map-pin"></i>
+            Locations
+          </button>
+          <button class="settings-sidebar__item" data-settings-tab="objects">
+            <i data-lucide="box"></i>
+            Objects
+          </button>
+        </aside>
+        <main class="settings-content">
+          <!-- Project Tab -->
+          <div class="settings-tab" id="settings-tab-project">
+            <h2>Project</h2>
+            <div class="settings-group">
+              <label class="settings-label">Current Project</label>
+              <div class="settings-row">
+                <select id="project-select" class="settings-select">
+                  <option value="">Loading...</option>
+                </select>
+                <button id="new-project-btn" class="btn btn--primary">+ New Project</button>
+              </div>
+            </div>
+          </div>
+          <!-- Storyboard Tab -->
+          <div class="settings-tab" id="settings-tab-storyboard" style="display: none;">
+            <h2>Storyboard</h2>
+            <div class="settings-group">
+              <label class="settings-label">Columns</label>
+              <div class="settings-row">
+                <input type="range" id="storyboard-columns-slider" min="1" max="12" value="10" class="settings-slider">
+                <input type="number" id="storyboard-columns-input" min="1" max="12" value="10" class="settings-number">
+              </div>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="storyboard-status-toggle" checked>
+                <span>Show status</span>
+              </label>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="storyboard-title-toggle" checked>
+                <span>Show title</span>
+              </label>
+            </div>
+          </div>
+          <!-- Characters Tab -->
+          <div class="settings-tab" id="settings-tab-characters" style="display: none;">
+            <h2>Characters</h2>
+            <div class="settings-group">
+              <label class="settings-label">Columns</label>
+              <div class="settings-row">
+                <input type="range" id="characters-columns-slider" min="1" max="12" value="5" class="settings-slider">
+                <input type="number" id="characters-columns-input" min="1" max="12" value="5" class="settings-number">
+              </div>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="characters-title-toggle" checked>
+                <span>Show title</span>
+              </label>
+            </div>
+          </div>
+          <!-- Locations Tab -->
+          <div class="settings-tab" id="settings-tab-locations" style="display: none;">
+            <h2>Locations</h2>
+            <div class="settings-group">
+              <label class="settings-label">Columns</label>
+              <div class="settings-row">
+                <input type="range" id="locations-columns-slider" min="1" max="12" value="5" class="settings-slider">
+                <input type="number" id="locations-columns-input" min="1" max="12" value="5" class="settings-number">
+              </div>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="locations-title-toggle" checked>
+                <span>Show title</span>
+              </label>
+            </div>
+          </div>
+          <!-- Objects Tab -->
+          <div class="settings-tab" id="settings-tab-objects" style="display: none;">
+            <h2>Objects</h2>
+            <div class="settings-group">
+              <label class="settings-label">Columns</label>
+              <div class="settings-row">
+                <input type="range" id="objects-columns-slider" min="1" max="12" value="5" class="settings-slider">
+                <input type="number" id="objects-columns-input" min="1" max="12" value="5" class="settings-number">
+              </div>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="objects-title-toggle" checked>
+                <span>Show title</span>
+              </label>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
   <!-- Loading overlay -->
   <div id="loading" class="loading">
     <div class="loading__spinner"></div>
@@ -109,9 +215,11 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container"></div>
 
+  <script src="https://unpkg.com/lucide@latest"></script>
   <script src="/js/api.js"></script>
   <script src="/js/sortable.min.js"></script>
   <script src="/js/locations.js"></script>
+  <script>lucide.createIcons();</script>
 </body>
 
 </html>

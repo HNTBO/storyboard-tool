@@ -20,9 +20,7 @@ const deleteShotTitle = document.getElementById('delete-shot-title');
 const deleteFolderCheckbox = document.getElementById('delete-folder-checkbox');
 const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
 const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
-const columnsSelect = document.getElementById('columns-select');
-const responsiveToggle = document.getElementById('responsive-toggle');
-const statusToggle = document.getElementById('status-toggle');
+const statusToggle = document.getElementById('storyboard-status-toggle');
 
 // Project elements
 const projectSelect = document.getElementById('project-select');
@@ -51,6 +49,14 @@ const snapshotNameInput = document.getElementById('snapshot-name-input');
 const createSnapshotBtn = document.getElementById('create-snapshot-btn');
 const snapshotList = document.getElementById('snapshot-list');
 const closeSnapshotsBtn = document.getElementById('close-snapshots-btn');
+
+// Settings elements
+const settingsBtn = document.getElementById('settings-btn');
+const settingsModal = document.getElementById('settings-modal');
+const closeSettingsBtn = document.getElementById('close-settings-btn');
+const columnsSlider = document.getElementById('storyboard-columns-slider');
+const columnsInput = document.getElementById('storyboard-columns-input');
+const titleToggle = document.getElementById('storyboard-title-toggle');
 
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
@@ -225,34 +231,35 @@ async function handleNewProject(e, emptyCanvas = false) {
  * Apply grid configuration from data
  */
 function applyGridConfig() {
-  const { columns, layout } = storyboardData.gridConfig;
+  const { columns } = storyboardData.gridConfig;
 
-  columnsSelect.value = columns;
-  responsiveToggle.checked = layout === 'responsive';
-  statusToggle.checked = storyboardData.gridConfig.showStatus !== false;
+  if (columnsSlider) columnsSlider.value = columns;
+  if (columnsInput) columnsInput.value = columns;
+  if (statusToggle) statusToggle.checked = storyboardData.gridConfig.showStatus !== false;
+  if (titleToggle) titleToggle.checked = storyboardData.gridConfig.showTitle !== false;
 
-  updateGridStyle();
+  updateGridStyles();
 }
 
 /**
  * Update grid CSS based on config
  */
-function updateGridStyle() {
-  const columns = parseInt(columnsSelect.value);
-  const isResponsive = responsiveToggle.checked;
-
+function updateGridStyles() {
+  const columns = storyboardData?.gridConfig?.columns || 10;
   document.documentElement.style.setProperty('--grid-columns', columns);
 
-  if (isResponsive) {
-    grid.classList.add('responsive');
-  } else {
-    grid.classList.remove('responsive');
-  }
-
-  if (statusToggle.checked) {
+  // Status visibility
+  if (storyboardData?.gridConfig?.showStatus !== false) {
     grid.classList.remove('hide-status');
   } else {
     grid.classList.add('hide-status');
+  }
+
+  // Title visibility
+  if (storyboardData?.gridConfig?.showTitle !== false) {
+    grid.classList.remove('hide-titles');
+  } else {
+    grid.classList.add('hide-titles');
   }
 }
 
@@ -374,7 +381,6 @@ function createEmptySlot(position) {
   el.innerHTML = `
     <div class="card__image-area">
       <div class="card__empty-content">
-        <span class="card__empty-plus">+</span>
         <span class="card__empty-number">${position}</span>
       </div>
       <div class="card__actions">
@@ -411,6 +417,7 @@ function createAddSlotCard() {
   const el = document.createElement('div');
   el.className = 'card card--empty card--add-new';
   el.dataset.action = 'add-slot';
+  el.title = 'Add a new slot';
 
   el.innerHTML = `
     <div class="card__empty-content">
@@ -726,11 +733,8 @@ async function handleDelete() {
  * Handle grid configuration changes
  */
 async function handleConfigChange() {
-  storyboardData.gridConfig.columns = parseInt(columnsSelect.value);
-  storyboardData.gridConfig.layout = responsiveToggle.checked ? 'responsive' : 'fixed';
   storyboardData.gridConfig.showStatus = statusToggle.checked;
-
-  updateGridStyle();
+  updateGridStyles();
 
   try {
     await API.saveStoryboard(storyboardData);
@@ -744,7 +748,6 @@ async function handleConfigChange() {
  */
 async function addSlot() {
   storyboardData.gridConfig.totalSlots++;
-  updateSlotCount();
   renderGrid();
   initSortable();
 
@@ -770,7 +773,6 @@ async function removeSlot() {
   }
 
   storyboardData.gridConfig.totalSlots--;
-  updateSlotCount();
   renderGrid();
   initSortable();
 
@@ -1029,6 +1031,81 @@ async function handleCreateSnapshot() {
   }
 }
 
+// ============ SETTINGS MODAL ============
+
+/**
+ * Open settings modal
+ */
+function openSettingsModal() {
+  settingsModal.classList.add('active');
+  // Sync current values
+  if (columnsSlider && columnsInput) {
+    const cols = storyboardData?.gridConfig?.columns || 10;
+    columnsSlider.value = cols;
+    columnsInput.value = cols;
+  }
+  if (statusToggle) {
+    statusToggle.checked = storyboardData?.gridConfig?.showStatus !== false;
+  }
+  if (streamlinedToggle) {
+    streamlinedToggle.checked = storyboardData?.gridConfig?.streamlined || false;
+  }
+  // Reinitialize Lucide icons in the modal
+  if (typeof lucide !== 'undefined') {
+    lucide.createIcons();
+  }
+}
+
+/**
+ * Close settings modal
+ */
+function closeSettingsModal() {
+  settingsModal.classList.remove('active');
+}
+
+/**
+ * Switch settings tabs
+ */
+function switchSettingsTab(tabName) {
+  // Update sidebar items
+  document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+    btn.classList.toggle('settings-sidebar__item--active', btn.dataset.settingsTab === tabName);
+  });
+  // Show/hide tabs
+  document.querySelectorAll('.settings-tab').forEach(tab => {
+    tab.style.display = tab.id === `settings-tab-${tabName}` ? 'block' : 'none';
+  });
+}
+
+/**
+ * Handle columns change from slider/input
+ */
+async function handleColumnsChange(value) {
+  const cols = parseInt(value) || 10;
+  storyboardData.gridConfig.columns = cols;
+  updateGridStyles();
+  
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+/**
+ * Handle title visibility toggle
+ */
+async function handleTitleChange() {
+  storyboardData.gridConfig.showTitle = titleToggle.checked;
+  grid.classList.toggle('hide-titles', !titleToggle.checked);
+  
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
 /**
  * Bind event listeners
  */
@@ -1051,10 +1128,38 @@ function bindEvents() {
   cancelDeleteBtn.addEventListener('click', closeDeleteModal);
   confirmDeleteBtn.addEventListener('click', handleDelete);
 
-  // Grid config
-  columnsSelect.addEventListener('change', handleConfigChange);
-  responsiveToggle.addEventListener('change', handleConfigChange);
-  statusToggle.addEventListener('change', handleConfigChange);
+  // Settings modal
+  settingsBtn.addEventListener('click', openSettingsModal);
+  closeSettingsBtn.addEventListener('click', closeSettingsModal);
+  
+  // Settings tabs
+  document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+    btn.addEventListener('click', () => switchSettingsTab(btn.dataset.settingsTab));
+  });
+
+  // Columns slider/input sync
+  if (columnsSlider && columnsInput) {
+    columnsSlider.addEventListener('input', () => {
+      columnsInput.value = columnsSlider.value;
+      handleColumnsChange(columnsSlider.value);
+    });
+    columnsInput.addEventListener('change', () => {
+      const val = Math.max(1, Math.min(12, parseInt(columnsInput.value) || 10));
+      columnsInput.value = val;
+      columnsSlider.value = val;
+      handleColumnsChange(val);
+    });
+  }
+
+  // Status toggle
+  if (statusToggle) {
+    statusToggle.addEventListener('change', handleConfigChange);
+  }
+
+  // Title visibility toggle
+  if (titleToggle) {
+    titleToggle.addEventListener('change', handleTitleChange);
+  }
 
   // Share modal
   shareBtn.addEventListener('click', openShareModal);
@@ -1082,15 +1187,24 @@ function bindEvents() {
   snapshotsModal.addEventListener('click', (e) => {
     if (e.target === snapshotsModal) closeSnapshotsModal();
   });
+  settingsModal.addEventListener('click', (e) => {
+    if (e.target === settingsModal) closeSettingsModal();
+  });
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    // Ctrl+, or Cmd+, to open settings
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+      e.preventDefault();
+      openSettingsModal();
+    }
     if (e.key === 'Escape') {
       closeAddModal();
       closeDeleteModal();
       closeNewProjectModal();
       closeShareModal();
       closeSnapshotsModal();
+      closeSettingsModal();
     }
   });
 }

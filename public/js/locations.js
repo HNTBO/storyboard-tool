@@ -10,7 +10,6 @@ let sortableInstance = null;
 
 // DOM Elements
 const entityGrid = document.getElementById('entity-grid');
-const addItemBtn = document.getElementById('add-item-btn');
 const addModal = document.getElementById('add-modal');
 const addForm = document.getElementById('add-form');
 const nameInput = document.getElementById('name-input');
@@ -27,7 +26,17 @@ const newProjectModal = document.getElementById('new-project-modal');
 const newProjectForm = document.getElementById('new-project-form');
 const projectNameInput = document.getElementById('project-name-input');
 const cancelProjectBtn = document.getElementById('cancel-project-btn');
-const columnsSelect = document.getElementById('columns-select');
+
+// Settings elements
+const settingsBtn = document.getElementById('settings-btn');
+const settingsModal = document.getElementById('settings-modal');
+const closeSettingsBtn = document.getElementById('close-settings-btn');
+const columnsSlider = document.getElementById('locations-columns-slider');
+const columnsInput = document.getElementById('locations-columns-input');
+const titleToggle = document.getElementById('locations-title-toggle');
+
+// Grid config
+let gridColumns = 5;
 
 /**
  * Initialize
@@ -98,9 +107,9 @@ function renderGrid() {
 
   // Add the empty "+" card at the end
   html += `
-    <div class="card card--empty card--add-new" data-action="add-new">
+    <div class="card card--empty card--add-new" data-action="add-new" title="Add a new location">
       <div class="card__empty-content">
-        <span class="card__empty-number" style="font-size: 3rem;">+</span>
+        <span class="card__empty-plus" style="font-size: 3rem;">+</span>
       </div>
     </div>
   `;
@@ -120,7 +129,7 @@ function initSortable() {
     animation: 150,
     ghostClass: 'sortable-ghost',
     chosenClass: 'sortable-chosen',
-    filter: '.card--add-new', // Don't drag the add card
+    filter: '.card--add-new',
     onEnd: handleDragEnd
   });
 }
@@ -129,23 +138,17 @@ function initSortable() {
  * Handle drag end - save new order
  */
 async function handleDragEnd(evt) {
-  // Get new order from DOM (excluding the add-new card)
   const cards = Array.from(entityGrid.querySelectorAll('.entity-card'));
   const newOrder = cards.map(card => card.dataset.id);
 
   try {
-    // Save new order to backend
     await API.reorderLocations(newOrder);
-    
-    // Update local data
     const itemMap = new Map(locationsData.items.map(item => [item.id, item]));
     locationsData.items = newOrder.map(id => itemMap.get(id)).filter(item => item);
-    
     Toast.success('Order updated');
   } catch (err) {
     console.error('Failed to save order:', err);
     Toast.error('Failed to save order');
-    // Revert grid? For now just log error
   }
 }
 
@@ -159,23 +162,18 @@ function startInlineEdit(id, cardEl) {
   const titleEl = cardEl.querySelector('.card__title');
   const currentTitle = item.name;
 
-  // Create input element
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'card__title-input';
   input.value = currentTitle;
-  
-  // Style input to match title
   input.style.width = '100%';
   input.style.boxSizing = 'border-box';
 
-  // Replace title with input
   titleEl.style.display = 'none';
   titleEl.parentNode.insertBefore(input, titleEl.nextSibling);
   input.focus();
   input.select();
 
-  // Save function
   const saveEdit = async () => {
     const newTitle = input.value.trim();
     
@@ -184,7 +182,6 @@ function startInlineEdit(id, cardEl) {
         await API.updateLocation(id, { name: newTitle });
         item.name = newTitle;
         titleEl.textContent = newTitle;
-        
         Toast.success('Name updated');
       } catch (err) {
         console.error('Failed to update name:', err);
@@ -198,7 +195,6 @@ function startInlineEdit(id, cardEl) {
     titleEl.style.display = '';
   };
 
-  // Event listeners
   input.addEventListener('blur', saveEdit);
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -291,13 +287,46 @@ function openAddModal() {
   nameInput.focus();
 }
 
+// ============ SETTINGS MODAL ============
+
+function openSettingsModal() {
+  settingsModal.classList.add('active');
+  if (columnsSlider) columnsSlider.value = gridColumns;
+  if (columnsInput) columnsInput.value = gridColumns;
+  if (titleToggle) titleToggle.checked = !entityGrid.classList.contains('hide-titles');
+  if (typeof lucide !== 'undefined') {
+    lucide.createIcons();
+  }
+}
+
+function closeSettingsModal() {
+  settingsModal.classList.remove('active');
+}
+
+function switchSettingsTab(tabName) {
+  document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+    btn.classList.toggle('settings-sidebar__item--active', btn.dataset.settingsTab === tabName);
+  });
+  document.querySelectorAll('.settings-tab').forEach(tab => {
+    tab.style.display = tab.id === `settings-tab-${tabName}` ? 'block' : 'none';
+  });
+}
+
+function handleColumnsChange(value) {
+  const cols = Math.max(1, Math.min(12, parseInt(value) || 5));
+  gridColumns = cols;
+  entityGrid.style.setProperty('--grid-columns', cols);
+}
+
+function handleTitleChange() {
+  const showTitle = titleToggle.checked;
+  entityGrid.classList.toggle('hide-titles', !showTitle);
+}
+
 /**
  * Bind events
  */
 function bindEvents() {
-  // Add button
-  addItemBtn.addEventListener('click', openAddModal);
-
   // Add form
   addForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -335,13 +364,11 @@ function bindEvents() {
         deleteModal.classList.add('active');
       }
     } else if (action === 'open' || !action) {
-      // Ctrl+Click to rename
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         startInlineEdit(id, card);
         return;
       }
-
       window.location.href = `location-detail.html?id=${id}`;
     }
   });
@@ -360,14 +387,23 @@ function bindEvents() {
     }
   });
 
-  // Project selector
+  // Settings modal
+  settingsBtn.addEventListener('click', openSettingsModal);
+  closeSettingsBtn.addEventListener('click', closeSettingsModal);
+
+  // Settings tabs
+  document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+    btn.addEventListener('click', () => switchSettingsTab(btn.dataset.settingsTab));
+  });
+
+  // Project selector (in settings)
   projectSelect.addEventListener('change', async (e) => {
     if (e.target.value) {
       await switchProject(e.target.value);
     }
   });
 
-  // New project
+  // New project (in settings)
   newProjectBtn.addEventListener('click', () => {
     projectNameInput.value = '';
     newProjectModal.classList.add('active');
@@ -387,13 +423,27 @@ function bindEvents() {
     newProjectModal.classList.remove('active');
   });
 
-  // Columns selector
-  columnsSelect.addEventListener('change', (e) => {
-    entityGrid.style.setProperty('--grid-columns', e.target.value);
-  });
+  // Columns slider/input sync
+  if (columnsSlider && columnsInput) {
+    columnsSlider.addEventListener('input', () => {
+      columnsInput.value = columnsSlider.value;
+      handleColumnsChange(columnsSlider.value);
+    });
+    columnsInput.addEventListener('change', () => {
+      const val = Math.max(1, Math.min(12, parseInt(columnsInput.value) || 5));
+      columnsInput.value = val;
+      columnsSlider.value = val;
+      handleColumnsChange(val);
+    });
+  }
+
+  // Title toggle
+  if (titleToggle) {
+    titleToggle.addEventListener('change', handleTitleChange);
+  }
 
   // Close modals on backdrop click
-  [addModal, deleteModal, newProjectModal].forEach(modal => {
+  [addModal, deleteModal, newProjectModal, settingsModal].forEach(modal => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) {
         modal.classList.remove('active');
@@ -403,10 +453,16 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    // Ctrl+, to open settings
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+      e.preventDefault();
+      openSettingsModal();
+    }
     if (e.key === 'Escape') {
       addModal.classList.remove('active');
       deleteModal.classList.remove('active');
       newProjectModal.classList.remove('active');
+      closeSettingsModal();
     }
   });
 }
