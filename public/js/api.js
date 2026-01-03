@@ -47,6 +47,20 @@ const API = {
     return response.json();
   },
 
+  /**
+   * Delete a project
+   */
+  async deleteProject(name) {
+    const response = await fetch(`/api/projects/${encodeURIComponent(name)}`, {
+      method: 'DELETE'
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete project');
+    }
+    return response.json();
+  },
+
   // ============ STORYBOARD ENDPOINTS ============
 
   /**
@@ -708,6 +722,76 @@ const API = {
       throw new Error(error.error || 'Failed to upload files');
     }
     return response.json();
+  },
+
+  /**
+   * Set drag and drop handlers for a card
+   */
+  setDragDropHandlers(element, id, type, updateCallback) {
+    element.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      element.classList.add('card--drag-hover');
+    });
+
+    element.addEventListener('dragleave', (e) => {
+      // Only remove if leaving the main element, not its children
+      if (e.relatedTarget && !element.contains(e.relatedTarget)) {
+        element.classList.remove('card--drag-hover');
+      }
+    });
+
+    element.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      element.classList.remove('card--drag-hover');
+
+      const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+      if (files.length === 0) return;
+
+      try {
+        if (typeof Loading !== 'undefined') Loading.show();
+        
+        // 1. Upload files
+        let uploadPromise;
+        if (type === 'shots') {
+          uploadPromise = API.uploadFiles(id, 'images', files);
+        } else if (type === 'characters') {
+          uploadPromise = API.uploadCharacterImages(id, files);
+        } else if (type === 'locations') {
+          uploadPromise = API.uploadLocationImages(id, files);
+        } else if (type === 'objects') {
+          uploadPromise = API.uploadObjectImages(id, files);
+        }
+
+        if (uploadPromise) {
+          const result = await uploadPromise;
+          
+          if (result && result.files && result.files.length > 0) {
+            const newThumbnailPath = result.files[0].path;
+
+            // Explicitly set the thumbnail to the newly uploaded image
+            if (type === 'shots') {
+              await API.setThumbnail(id, newThumbnailPath);
+            } else if (type === 'characters') {
+              await API.updateCharacter(id, { thumbnailPath: newThumbnailPath });
+            } else if (type === 'locations') {
+              await API.updateLocation(id, { thumbnailPath: newThumbnailPath });
+            } else if (type === 'objects') {
+              await API.updateObject(id, { thumbnailPath: newThumbnailPath });
+            }
+          }
+           
+          // Refresh the grid
+          if (updateCallback) await updateCallback(id);
+          Toast.success('Image uploaded and set as thumbnail');
+        }
+
+      } catch (err) {
+        console.error('Drop upload failed:', err);
+        Toast.error('Upload failed');
+      } finally {
+        if (typeof Loading !== 'undefined') Loading.hide();
+      }
+    });
   }
 };
 

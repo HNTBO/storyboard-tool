@@ -53,6 +53,10 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-y: scroll;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -125,6 +129,58 @@ textarea {
   align-items: center;
   gap: var(--spacing-sm);
   z-index: 1;
+}
+
+.header__slider {
+  appearance: none;
+  width: 100px;
+  height: 4px;
+  background: var(--border-subtle);
+  border-radius: 2px;
+  outline: none;
+  margin: 0;
+  margin-right: var(--spacing-md);
+  cursor: pointer;
+}
+
+.header__slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: var(--text-secondary);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.header__slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  background: var(--text-secondary);
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.header__slider::-webkit-slider-thumb:hover {
+  background: var(--text-primary);
+}
+
+.header__slider::-moz-range-thumb:hover {
+  background: var(--text-primary);
+}
+
+.header__btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: var(--spacing-xs);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s;
 }
 
 .icon-btn {
@@ -723,7 +779,8 @@ textarea {
 }
 
 .settings-number {
-  width: 60px;
+  width: 80px;
+  flex-shrink: 0;
   background: var(--bg-card);
   color: var(--text-primary);
   border: 1px solid var(--border-subtle);
@@ -758,6 +815,72 @@ textarea {
   font-size: 0.75rem;
   color: var(--text-muted);
   margin: var(--spacing-xs) 0 0 0;
+}
+
+/* Project List in Settings */
+.settings-project-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  max-height: 400px;
+  overflow-y: auto;
+  margin-top: var(--spacing-sm);
+}
+
+.settings-project-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.settings-project-item:hover {
+  border-color: var(--border-accent);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.settings-project-item.active {
+  border-color: var(--accent-gold);
+  background: rgba(255, 215, 0, 0.1);
+}
+
+.settings-project-name {
+  font-weight: 500;
+  color: var(--text-primary);
+  flex: 1;
+}
+
+.settings-project-item.active .settings-project-name {
+  color: var(--accent-gold);
+}
+
+.settings-project-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.settings-project-delete {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.settings-project-delete:hover {
+  color: var(--accent-red-hover);
+  background: rgba(255, 0, 0, 0.1);
 }
 
 /* ============================================

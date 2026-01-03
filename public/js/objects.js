@@ -34,6 +34,7 @@ const closeSettingsBtn = document.getElementById('close-settings-btn');
 const columnsSlider = document.getElementById('objects-columns-slider');
 const columnsInput = document.getElementById('objects-columns-input');
 const titleToggle = document.getElementById('objects-title-toggle');
+const headerSlider = document.getElementById('header-columns-slider');
 
 // Grid config
 let gridColumns = 5;
@@ -115,6 +116,13 @@ function renderGrid() {
   `;
 
   entityGrid.innerHTML = html;
+
+  // Attach drag handlers after rendering
+  document.querySelectorAll('.entity-card').forEach(card => {
+    API.setDragDropHandlers(card, card.dataset.id, 'objects', async () => {
+      await loadObjects();
+    });
+  });
 }
 
 /**
@@ -312,10 +320,14 @@ function switchSettingsTab(tabName) {
   });
 }
 
-function handleColumnsChange(value) {
+function handleColumnsChange(value, sourceElement = null) {
   const cols = Math.max(1, Math.min(12, parseInt(value) || 5));
   gridColumns = cols;
   entityGrid.style.setProperty('--grid-columns', cols);
+
+  if (headerSlider && headerSlider !== sourceElement) headerSlider.value = cols;
+  if (columnsSlider && columnsSlider !== sourceElement) columnsSlider.value = cols;
+  if (columnsInput && columnsInput !== sourceElement) columnsInput.value = cols;
 }
 
 function handleTitleChange() {
@@ -423,17 +435,25 @@ function bindEvents() {
     newProjectModal.classList.remove('active');
   });
 
-  // Columns slider/input sync
+  // Columns slider/input/header sync
+  if (headerSlider) {
+    headerSlider.step = 1;
+    headerSlider.value = gridColumns;
+    headerSlider.addEventListener('input', () => {
+      handleColumnsChange(headerSlider.value, headerSlider);
+    });
+  }
+
   if (columnsSlider && columnsInput) {
+    columnsSlider.step = 1;
+    columnsInput.step = 1;
+
     columnsSlider.addEventListener('input', () => {
-      columnsInput.value = columnsSlider.value;
-      handleColumnsChange(columnsSlider.value);
+      handleColumnsChange(columnsSlider.value, columnsSlider);
     });
     columnsInput.addEventListener('change', () => {
       const val = Math.max(1, Math.min(12, parseInt(columnsInput.value) || 5));
-      columnsInput.value = val;
-      columnsSlider.value = val;
-      handleColumnsChange(val);
+      handleColumnsChange(val, columnsInput);
     });
   }
 

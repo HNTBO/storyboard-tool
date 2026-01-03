@@ -29,7 +29,9 @@ const newProjectBtn = document.getElementById('new-project-btn');
 const newProjectModal = document.getElementById('new-project-modal');
 const newProjectForm = document.getElementById('new-project-form');
 const projectNameInput = document.getElementById('project-name-input');
-const initialShotsInput = document.getElementById('initial-shots-input');
+// const initialShotsInput = document.getElementById('initial-shots-input'); // REMOVED
+const newProjectShotsSlider = document.getElementById('new-project-shots-slider');
+const newProjectShotsInput = document.getElementById('new-project-shots-input');
 const cancelProjectBtn = document.getElementById('cancel-project-btn');
 const emptyCanvasBtn = document.getElementById('empty-canvas-btn');
 
@@ -57,6 +59,9 @@ const closeSettingsBtn = document.getElementById('close-settings-btn');
 const columnsSlider = document.getElementById('storyboard-columns-slider');
 const columnsInput = document.getElementById('storyboard-columns-input');
 const titleToggle = document.getElementById('storyboard-title-toggle');
+const headerSlider = document.getElementById('header-columns-slider');
+
+let saveTimeout = null;
 
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
@@ -105,6 +110,15 @@ async function init() {
   }
 }
 
+// Project list and functionality
+const projectListContainer = document.getElementById('project-list-container');
+const deleteProjectModal = document.getElementById('delete-project-modal');
+const confirmDeleteProjectBtn = document.getElementById('confirm-delete-project-btn');
+const cancelDeleteProjectBtn = document.getElementById('cancel-delete-project-btn');
+const deleteProjectNameSpan = document.getElementById('delete-project-name');
+
+let projectToDelete = null;
+
 /**
  * Add read-only banner for share views
  */
@@ -126,25 +140,79 @@ function getAssetPath(relativePath) {
 }
 
 /**
- * Load and populate project selector
+ * Load and render project list in settings
  */
 async function loadProjects() {
-  const data = await API.getProjects();
-  activeProject = data.active;
+  try {
+    const data = await API.getProjects();
+    activeProject = data.active;
 
-  // Update title
-  projectTitle.textContent = activeProject;
-  document.title = `${activeProject} - Storyboard`;
+    // Update title
+    projectTitle.textContent = activeProject;
+    document.title = `${activeProject} - Storyboard`;
 
-  // Populate dropdown
-  projectSelect.innerHTML = '';
-  data.projects.forEach(name => {
-    const option = document.createElement('option');
-    option.value = name;
-    option.textContent = name;
-    option.selected = name === activeProject;
-    projectSelect.appendChild(option);
+    // Render list if container exists
+    if (projectListContainer) {
+      renderProjectList(data.projects, activeProject);
+    }
+  } catch (err) {
+    console.error('Failed to load projects:', err);
+    Toast.error('Failed to load project list');
+  }
+}
+
+/**
+ * Render the project list UI
+ */
+function renderProjectList(projects, currentActive) {
+  projectListContainer.innerHTML = '';
+  
+  projects.forEach(name => {
+    const isActive = name === currentActive;
+    
+    // Create Item
+    const item = document.createElement('div');
+    item.className = `settings-project-item ${isActive ? 'active' : ''}`;
+    
+    // Project Name (Click to switch)
+    const nameEl = document.createElement('span');
+    nameEl.className = 'settings-project-name';
+    nameEl.textContent = name;
+    nameEl.onclick = () => !isActive && switchProject(name);
+    item.appendChild(nameEl);
+    
+    // Actions Wrapper
+    const actions = document.createElement('div');
+    actions.className = 'settings-project-actions';
+    
+    // Active Badge
+    if (isActive) {
+      const badge = document.createElement('span');
+      badge.style.fontSize = '0.75rem';
+      badge.style.color = 'var(--accent-gold)';
+      badge.style.marginRight = '8px';
+      badge.textContent = 'Active';
+      actions.appendChild(badge);
+    } 
+    // Delete Button (only if not active)
+    else {
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'settings-project-delete';
+      deleteBtn.innerHTML = '<i data-lucide="trash-2" style="width: 16px; height: 16px;"></i>';
+      deleteBtn.title = 'Delete Project';
+      deleteBtn.onclick = (e) => {
+        e.stopPropagation(); // Prevent switching
+        openDeleteProjectModal(name);
+      };
+      actions.appendChild(deleteBtn);
+    }
+    
+    item.appendChild(actions);
+    projectListContainer.appendChild(item);
   });
+  
+  // Re-initialize icons for the new elements
+  lucide.createIcons();
 }
 
 /**
@@ -165,24 +233,29 @@ async function switchProject(name) {
     applyGridConfig();
     renderGrid();
     initSortable();
+    
+    // Refresh list UI
+    loadProjects();
 
     Toast.success(`Switched to ${name}`);
   } catch (err) {
     console.error('Failed to switch project:', err);
     Toast.error('Failed to switch project');
-    // Reset dropdown
-    projectSelect.value = activeProject;
+    loadProjects(); // Reset UI
   } finally {
     Loading.hide();
   }
 }
 
 /**
- * Open new project modal
+ * Open new project modal (closes settings first)
  */
 function openNewProjectModal() {
+  closeSettingsModal();
   projectNameInput.value = '';
-  initialShotsInput.value = '50';
+  // Reset slider/input
+  if (newProjectShotsSlider) newProjectShotsSlider.value = 50;
+  if (newProjectShotsInput) newProjectShotsInput.value = 50;
   newProjectModal.classList.add('active');
   projectNameInput.focus();
 }
@@ -195,6 +268,45 @@ function closeNewProjectModal() {
 }
 
 /**
+ * Open Delete Project Modal
+ */
+function openDeleteProjectModal(name) {
+  closeSettingsModal(); // Ensure settings are closed first
+  projectToDelete = name;
+  deleteProjectNameSpan.textContent = name;
+  deleteProjectModal.classList.add('active');
+}
+
+/**
+ * Close Delete Project Modal
+ */
+function closeDeleteProjectModal() {
+  deleteProjectModal.classList.remove('active');
+  projectToDelete = null;
+}
+
+/**
+ * Handle Project Deletion
+ */
+async function handleDeleteProject() {
+  if (!projectToDelete) return;
+  
+  try {
+    Loading.show();
+    await API.deleteProject(projectToDelete);
+    Toast.success(`Project "${projectToDelete}" deleted`);
+    
+    closeDeleteProjectModal();
+    loadProjects(); // Refresh list
+  } catch (err) {
+    console.error('Failed to delete project:', err);
+    Toast.error(err.message || 'Failed to delete project');
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
  * Handle new project form submission
  */
 async function handleNewProject(e, emptyCanvas = false) {
@@ -203,17 +315,15 @@ async function handleNewProject(e, emptyCanvas = false) {
   const name = projectNameInput.value.trim();
   if (!name) return;
 
-  const initialSlots = emptyCanvas ? 0 : parseInt(initialShotsInput.value) || 50;
+  const val = parseInt(newProjectShotsInput.value);
+  const initialSlots = emptyCanvas ? 0 : (isNaN(val) ? 50 : val);
 
   try {
     Loading.show();
     await API.createProject(name, initialSlots);
 
     // Add to dropdown and switch to it
-    const option = document.createElement('option');
-    option.value = name;
-    option.textContent = name;
-    projectSelect.appendChild(option);
+    // projectSelect.appendChild(option); // REMOVED: Element no longer exists
 
     closeNewProjectModal();
     await switchProject(name);
@@ -235,6 +345,7 @@ function applyGridConfig() {
 
   if (columnsSlider) columnsSlider.value = columns;
   if (columnsInput) columnsInput.value = columns;
+  if (headerSlider) headerSlider.value = columns;
   if (statusToggle) statusToggle.checked = storyboardData.gridConfig.showStatus !== false;
   if (titleToggle) titleToggle.checked = storyboardData.gridConfig.showTitle !== false;
 
@@ -332,6 +443,16 @@ function createCardElement(card, position) {
       <span class="card__title">${card.title}</span>
     </div>
   `;
+
+  // Enable drag and drop upload
+  API.setDragDropHandlers(el, card.id, 'shots', async (id) => {
+    // Refresh grid to show new thumbnail
+    const updated = await API.getStoryboard();
+    storyboardData = updated;
+    applyGridConfig();
+    renderGrid();
+    initSortable();
+  });
 
   // Click to open detail page (or Ctrl+click to edit title)
   el.addEventListener('click', (e) => {
@@ -1080,16 +1201,26 @@ function switchSettingsTab(tabName) {
 /**
  * Handle columns change from slider/input
  */
-async function handleColumnsChange(value) {
+async function handleColumnsChange(value, sourceElement = null) {
   const cols = parseInt(value) || 10;
   storyboardData.gridConfig.columns = cols;
+  
+  // Sync all inputs (skip source to prevent fighting)
+  if (headerSlider && headerSlider !== sourceElement) headerSlider.value = cols;
+  if (columnsSlider && columnsSlider !== sourceElement) columnsSlider.value = cols;
+  if (columnsInput && columnsInput !== sourceElement) columnsInput.value = cols;
+
   updateGridStyles();
   
-  try {
-    await API.saveStoryboard(storyboardData);
-  } catch (err) {
-    console.error('Failed to save config:', err);
-  }
+  // Debounced save
+  if (saveTimeout) clearTimeout(saveTimeout);
+  saveTimeout = setTimeout(async () => {
+    try {
+      await API.saveStoryboard(storyboardData);
+    } catch (err) {
+      console.error('Failed to save config:', err);
+    }
+  }, 500);
 }
 
 /**
@@ -1114,17 +1245,35 @@ function bindEvents() {
   if (shareMode) return;
 
   // Project switching
-  projectSelect.addEventListener('change', (e) => switchProject(e.target.value));
+  // projectSelect.addEventListener('change', (e) => switchProject(e.target.value)); // Removed in favor of list
   newProjectBtn.addEventListener('click', openNewProjectModal);
   cancelProjectBtn.addEventListener('click', closeNewProjectModal);
   newProjectForm.addEventListener('submit', handleNewProject);
   emptyCanvasBtn.addEventListener('click', () => handleNewProject(null, true));
 
+  // New Project Slider Sync
+  if (newProjectShotsSlider && newProjectShotsInput) {
+    newProjectShotsSlider.addEventListener('input', () => {
+      newProjectShotsInput.value = newProjectShotsSlider.value;
+    });
+    newProjectShotsInput.addEventListener('input', () => {
+      let val = parseInt(newProjectShotsInput.value) || 0;
+      // Allow input up to 500, but slider caps visual at 99
+      val = Math.max(0, Math.min(500, val));
+      // Update slider only if within range, or cap at max
+      newProjectShotsSlider.value = Math.min(val, 99);
+    });
+  }
+
+  // Delete Project Modal
+  if (confirmDeleteProjectBtn) confirmDeleteProjectBtn.addEventListener('click', handleDeleteProject);
+  if (cancelDeleteProjectBtn) cancelDeleteProjectBtn.addEventListener('click', closeDeleteProjectModal);
+
   // Add shot modal
   cancelAddBtn.addEventListener('click', closeAddModal);
   addShotForm.addEventListener('submit', handleAddShot);
 
-  // Delete
+  // Delete Shot
   cancelDeleteBtn.addEventListener('click', closeDeleteModal);
   confirmDeleteBtn.addEventListener('click', handleDelete);
 
@@ -1137,17 +1286,24 @@ function bindEvents() {
     btn.addEventListener('click', () => switchSettingsTab(btn.dataset.settingsTab));
   });
 
-  // Columns slider/input sync
+  // Columns slider/input/header sync
+  if (headerSlider) headerSlider.step = 1;
+  if (columnsSlider) columnsSlider.step = 1;
+  if (columnsInput) columnsInput.step = 1;
+
+  if (headerSlider) {
+    headerSlider.addEventListener('input', () => {
+      handleColumnsChange(headerSlider.value, headerSlider);
+    });
+  }
+
   if (columnsSlider && columnsInput) {
     columnsSlider.addEventListener('input', () => {
-      columnsInput.value = columnsSlider.value;
-      handleColumnsChange(columnsSlider.value);
+      handleColumnsChange(columnsSlider.value, columnsSlider);
     });
     columnsInput.addEventListener('change', () => {
       const val = Math.max(1, Math.min(12, parseInt(columnsInput.value) || 10));
-      columnsInput.value = val;
-      columnsSlider.value = val;
-      handleColumnsChange(val);
+      handleColumnsChange(val, columnsInput);
     });
   }
 

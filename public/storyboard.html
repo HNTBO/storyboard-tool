@@ -24,6 +24,7 @@
     </nav>
     <h1 class="header__title" id="project-title">Loading...</h1>
     <div class="header__icons">
+      <input type="range" id="header-columns-slider" class="header__slider" min="1" max="12" step="1" title="Adjust columns">
       <button id="snapshots-btn" class="icon-btn" title="Snapshots">
         <i data-lucide="camera"></i>
       </button>
@@ -74,26 +75,45 @@
     </div>
   </div>
 
+  <!-- Delete Project Confirmation Modal -->
+  <div id="delete-project-modal" class="modal">
+    <div class="modal__content">
+      <h2>Delete Project</h2>
+      <p>Are you sure you want to delete project "<span id="delete-project-name"></span>"?</p>
+      <p class="modal__hint" style="color: var(--accent-red);">Warning: This action is permanent and will delete all shots and files in this project.</p>
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="cancel-delete-project-btn">Cancel</button>
+        <button type="button" class="btn btn--danger" id="confirm-delete-project-btn">Delete Project</button>
+      </div>
+    </div>
+  </div>
+
   <!-- New Project Modal -->
   <div id="new-project-modal" class="modal">
-    <div class="modal__content">
-      <h2>New Project</h2>
-      <form id="new-project-form">
-        <label>
-          Project Name:
-          <input type="text" id="project-name-input" placeholder="e.g., Music Video" required>
-        </label>
-        <label>
-          Initial Shots:
-          <input type="number" id="initial-shots-input" placeholder="e.g., 50" min="0" max="500" value="50">
-        </label>
-        <p class="modal__hint">Number of empty slots to create for your storyboard.</p>
-        <div class="modal__actions">
-          <button type="button" class="btn btn--secondary" id="cancel-project-btn">Cancel</button>
-          <button type="button" class="btn btn--secondary" id="empty-canvas-btn">Empty Canvas</button>
-          <button type="submit" class="btn btn--primary">Create Project</button>
-        </div>
-      </form>
+    <div class="modal__content modal__content--settings" style="min-height: auto;">
+      <div style="padding: var(--spacing-xl);">
+        <h2>New Project</h2>
+        <form id="new-project-form">
+          <div class="settings-group">
+            <label class="settings-label">Project Name</label>
+            <input type="text" id="project-name-input" placeholder="e.g., Music Video" required>
+          </div>
+          
+          <div class="settings-group">
+            <label class="settings-label">Initial Shots</label>
+            <div class="settings-row">
+              <input type="range" id="new-project-shots-slider" min="0" max="99" value="50" step="1" class="settings-slider">
+              <input type="number" id="new-project-shots-input" min="0" max="500" value="50" class="settings-number">
+            </div>
+          </div>
+
+          <div class="modal__actions" style="margin-top: var(--spacing-xl);">
+            <button type="button" class="btn btn--secondary" id="cancel-project-btn">Cancel</button>
+            <button type="button" class="btn btn--secondary" id="empty-canvas-btn">Empty Canvas</button>
+            <button type="submit" class="btn btn--primary">Create Project</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -176,16 +196,15 @@
           </button>
         </aside>
         <main class="settings-content">
-          <!-- Project Tab -->
           <div class="settings-tab" id="settings-tab-project">
             <h2>Project</h2>
             <div class="settings-group">
-              <label class="settings-label">Current Project</label>
-              <div class="settings-row">
-                <select id="project-select" class="settings-select">
-                  <option value="">Loading...</option>
-                </select>
-                <button id="new-project-btn" class="btn btn--primary">+ New Project</button>
+              <div class="settings-row" style="justify-content: space-between; margin-bottom: var(--spacing-md);">
+                <label class="settings-label" style="margin: 0;">Your Projects</label>
+                <button id="new-project-btn" class="btn btn--primary btn--small">+ New Project</button>
+              </div>
+              <div id="project-list-container" class="settings-project-list">
+                <!-- Projects will be rendered here -->
               </div>
             </div>
           </div>

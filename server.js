@@ -784,7 +784,7 @@ app.get('/api/projects', async (req, res) => {
     await fs.mkdir(PROJECTS_DIR, { recursive: true });
     const entries = await fs.readdir(PROJECTS_DIR, { withFileTypes: true });
     const projects = entries
-      .filter(e => e.isDirectory())
+      .filter(e => e.isDirectory() && !e.name.startsWith('.'))
       .map(e => e.name);
 
     res.json({
@@ -807,8 +807,12 @@ app.post('/api/projects', async (req, res) => {
     }
 
     const projectName = name.trim();
-    const projectDir = path.join(PROJECTS_DIR, projectName);
-    const slots = Math.max(0, Math.min(500, parseInt(initialSlots) || 50));
+    const safeName = slugifyForFolder(projectName);
+    const projectDir = path.join(PROJECTS_DIR, safeName);
+    
+    let parsedSlots = parseInt(initialSlots);
+    if (isNaN(parsedSlots)) parsedSlots = 50;
+    const slots = Math.max(0, Math.min(500, parsedSlots));
 
     // Check if already exists
     try {
@@ -828,16 +832,48 @@ app.post('/api/projects', async (req, res) => {
     };
 
     // Create project structure
+    await fs.mkdir(projectDir, { recursive: true });
     await fs.mkdir(path.join(projectDir, 'shots'), { recursive: true });
+    
+    // Create data files
     await fs.writeFile(
       path.join(projectDir, 'storyboard-data.json'),
       JSON.stringify(storyboardData, null, 2)
     );
+     // Create other data files
+    await fs.writeFile(path.join(projectDir, 'characters-data.json'), JSON.stringify(DEFAULT_CHARACTERS, null, 2));
+    await fs.writeFile(path.join(projectDir, 'locations-data.json'), JSON.stringify(DEFAULT_LOCATIONS, null, 2));
+    await fs.writeFile(path.join(projectDir, 'objects-data.json'), JSON.stringify(DEFAULT_OBJECTS, null, 2));
 
-    res.json({ success: true, name: projectName });
+    res.json({ success: true, name: safeName });
   } catch (err) {
     console.error('Error creating project:', err);
     res.status(500).json({ error: 'Failed to create project' });
+  }
+});
+
+// DELETE /api/projects/:name - Delete a project
+app.delete('/api/projects/:name', async (req, res) => {
+  const { name } = req.params;
+  
+  if (!name) {
+    return res.status(400).json({ error: 'Project name is required' });
+  }
+
+  // Prevent deleting active project
+  if (name === activeProject) {
+    return res.status(400).json({ error: 'Cannot delete the active project. Switch to another project first.' });
+  }
+
+  const projectDir = path.join(PROJECTS_DIR, name);
+
+  try {
+    await fs.rm(projectDir, { recursive: true, force: true });
+    console.log(`[Project] Deleted project: ${name}`);
+    res.json({ message: 'Project deleted successfully' });
+  } catch (err) {
+    console.error('Error deleting project:', err);
+    res.status(500).json({ error: 'Failed to delete project' });
   }
 });
 
