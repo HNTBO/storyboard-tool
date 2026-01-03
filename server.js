@@ -224,6 +224,71 @@ app.get('/api/share/:token/shots/:id', async (req, res) => {
   }
 });
 
+// ============ SHARE MANAGEMENT ENDPOINTS ============
+
+// GET /api/shares - List all share links for current project
+app.get('/api/shares', async (req, res) => {
+  try {
+    const data = await readShares();
+    res.json(data.shares || []);
+  } catch (err) {
+    console.error('Error reading shares:', err);
+    res.status(500).json({ error: 'Failed to load shares' });
+  }
+});
+
+// POST /api/shares - Create a new share link
+app.post('/api/shares', async (req, res) => {
+  try {
+    const { name, expiresInDays } = req.body;
+    
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+
+    const token = generateShareToken();
+    const share = {
+      token,
+      name: name.trim(),
+      createdAt: new Date().toISOString(),
+      expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString() : null
+    };
+
+    const data = await readShares();
+    data.shares = data.shares || [];
+    data.shares.push(share);
+    await writeShares(data);
+
+    console.log(`  Created share link: ${name} (${token})`);
+    res.json(share);
+  } catch (err) {
+    console.error('Error creating share:', err);
+    res.status(500).json({ error: 'Failed to create share link' });
+  }
+});
+
+// DELETE /api/shares/:token - Revoke a share link
+app.delete('/api/shares/:token', async (req, res) => {
+  try {
+    const { token } = req.params;
+    const data = await readShares();
+    
+    const index = data.shares.findIndex(s => s.token === token);
+    if (index === -1) {
+      return res.status(404).json({ error: 'Share link not found' });
+    }
+
+    const removed = data.shares.splice(index, 1)[0];
+    await writeShares(data);
+
+    console.log(`  Revoked share link: ${removed.name} (${token})`);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error revoking share:', err);
+    res.status(500).json({ error: 'Failed to revoke share link' });
+  }
+});
+
 // Serve shots from shared projects (for thumbnails/images in read-only view)
 app.use('/share/:token/shots', async (req, res, next) => {
   const { token } = req.params;
