@@ -19,11 +19,11 @@ const API = {
   /**
    * Create a new project
    */
-  async createProject(name) {
+  async createProject(name, initialSlots = 50) {
     const response = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name })
+      body: JSON.stringify({ name, initialSlots })
     });
     if (!response.ok) {
       const error = await response.json();

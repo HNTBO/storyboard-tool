@@ -11,7 +11,6 @@ let shareMode = null; // null = admin mode, object = read-only share info
 
 // DOM Elements
 const grid = document.getElementById('storyboard-grid');
-const addShotBtn = document.getElementById('add-shot-btn');
 const addShotModal = document.getElementById('add-shot-modal');
 const addShotForm = document.getElementById('add-shot-form');
 const shotTitleInput = document.getElementById('shot-title-input');
@@ -24,9 +23,6 @@ const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
 const columnsSelect = document.getElementById('columns-select');
 const responsiveToggle = document.getElementById('responsive-toggle');
 const statusToggle = document.getElementById('status-toggle');
-const addSlotBtn = document.getElementById('add-slot-btn');
-const removeSlotBtn = document.getElementById('remove-slot-btn');
-const slotCount = document.getElementById('slot-count');
 
 // Project elements
 const projectSelect = document.getElementById('project-select');
@@ -35,7 +31,9 @@ const newProjectBtn = document.getElementById('new-project-btn');
 const newProjectModal = document.getElementById('new-project-modal');
 const newProjectForm = document.getElementById('new-project-form');
 const projectNameInput = document.getElementById('project-name-input');
+const initialShotsInput = document.getElementById('initial-shots-input');
 const cancelProjectBtn = document.getElementById('cancel-project-btn');
+const emptyCanvasBtn = document.getElementById('empty-canvas-btn');
 
 // Share elements
 const shareBtn = document.getElementById('share-btn');
@@ -178,6 +176,7 @@ async function switchProject(name) {
  */
 function openNewProjectModal() {
   projectNameInput.value = '';
+  initialShotsInput.value = '50';
   newProjectModal.classList.add('active');
   projectNameInput.focus();
 }
@@ -192,15 +191,17 @@ function closeNewProjectModal() {
 /**
  * Handle new project form submission
  */
-async function handleNewProject(e) {
-  e.preventDefault();
+async function handleNewProject(e, emptyCanvas = false) {
+  if (e) e.preventDefault();
 
   const name = projectNameInput.value.trim();
   if (!name) return;
 
+  const initialSlots = emptyCanvas ? 0 : parseInt(initialShotsInput.value) || 50;
+
   try {
     Loading.show();
-    await API.createProject(name);
+    await API.createProject(name, initialSlots);
 
     // Add to dropdown and switch to it
     const option = document.createElement('option');
@@ -231,7 +232,6 @@ function applyGridConfig() {
   statusToggle.checked = storyboardData.gridConfig.showStatus !== false;
 
   updateGridStyle();
-  updateSlotCount();
 }
 
 /**
@@ -256,12 +256,6 @@ function updateGridStyle() {
   }
 }
 
-/**
- * Update slot count display
- */
-function updateSlotCount() {
-  slotCount.textContent = `${storyboardData.gridConfig.totalSlots} slots`;
-}
 
 /**
  * Render the grid with cards and empty slots
@@ -285,6 +279,11 @@ function renderGrid() {
     } else {
       grid.appendChild(createEmptySlot(i));
     }
+  }
+
+  // Add the "+" card at the end to add new slot (like characters page)
+  if (!shareMode) {
+    grid.appendChild(createAddSlotCard());
   }
 }
 
@@ -334,7 +333,7 @@ function createCardElement(card, position) {
 
     // In share mode, just navigate without edit options
     if (shareMode) {
-      window.location.href = `/detail.html?shot=${encodeURIComponent(card.id)}&share=${shareMode.token}`;
+      window.location.href = `/storyboard-detail.html?shot=${encodeURIComponent(card.id)}&share=${shareMode.token}`;
       return;
     }
 
@@ -345,7 +344,7 @@ function createCardElement(card, position) {
       return;
     }
 
-    window.location.href = `detail.html?shot=${encodeURIComponent(card.id)}`;
+    window.location.href = `storyboard-detail.html?shot=${encodeURIComponent(card.id)}`;
   });
 
   // Status cycling
@@ -373,17 +372,94 @@ function createEmptySlot(position) {
   el.dataset.empty = 'true';
 
   el.innerHTML = `
-    <div class="card__empty-content">
-      <span class="card__empty-number">${position}</span>
+    <div class="card__image-area">
+      <div class="card__empty-content">
+        <span class="card__empty-plus">+</span>
+        <span class="card__empty-number">${position}</span>
+      </div>
+      <div class="card__actions">
+        <button class="card__action-btn card__action-btn--delete" title="Remove empty slot" data-action="remove-slot">
+          ✕
+        </button>
+      </div>
     </div>
   `;
 
-  // Double-click to add shot at this position
-  el.addEventListener('dblclick', () => {
+  // Single-click to add shot at this position
+  el.addEventListener('click', (e) => {
+    if (e.target.closest('[data-action]')) return;
+    if (shareMode) return;
     openAddModal(position);
   });
 
+  // Delete button for empty slot
+  const deleteBtn = el.querySelector('[data-action="remove-slot"]');
+  if (deleteBtn) {
+    deleteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeSlotAtPosition(position);
+    });
+  }
+
   return el;
+}
+
+/**
+ * Create the "+" card at end of grid to add new slot
+ */
+function createAddSlotCard() {
+  const el = document.createElement('div');
+  el.className = 'card card--empty card--add-new';
+  el.dataset.action = 'add-slot';
+
+  el.innerHTML = `
+    <div class="card__empty-content">
+      <span class="card__empty-plus" style="font-size: 3rem;">+</span>
+    </div>
+  `;
+
+  el.addEventListener('click', () => {
+    addSlot();
+  });
+
+  return el;
+}
+
+/**
+ * Remove an empty slot at a specific position
+ */
+async function removeSlotAtPosition(position) {
+  const totalSlots = storyboardData.gridConfig.totalSlots;
+  if (totalSlots <= 1) {
+    Toast.error('Cannot remove the last slot');
+    return;
+  }
+
+  // Check if this slot has a card
+  const hasCard = storyboardData.cards.some(c => c.gridPosition === position);
+  if (hasCard) {
+    Toast.error('Cannot remove slot with a card');
+    return;
+  }
+
+  // Shift cards after this position down by 1
+  storyboardData.cards.forEach(card => {
+    if (card.gridPosition > position) {
+      card.gridPosition--;
+    }
+  });
+
+  storyboardData.gridConfig.totalSlots--;
+  renderGrid();
+  initSortable();
+
+  try {
+    await API.saveStoryboard(storyboardData);
+    Toast.success('Slot removed');
+  } catch (err) {
+    console.error('Failed to save:', err);
+    Toast.error('Failed to save');
+  }
 }
 
 /**
@@ -965,9 +1041,9 @@ function bindEvents() {
   newProjectBtn.addEventListener('click', openNewProjectModal);
   cancelProjectBtn.addEventListener('click', closeNewProjectModal);
   newProjectForm.addEventListener('submit', handleNewProject);
+  emptyCanvasBtn.addEventListener('click', () => handleNewProject(null, true));
 
-  // Add shot
-  addShotBtn.addEventListener('click', () => openAddModal());
+  // Add shot modal
   cancelAddBtn.addEventListener('click', closeAddModal);
   addShotForm.addEventListener('submit', handleAddShot);
 
@@ -979,8 +1055,6 @@ function bindEvents() {
   columnsSelect.addEventListener('change', handleConfigChange);
   responsiveToggle.addEventListener('change', handleConfigChange);
   statusToggle.addEventListener('change', handleConfigChange);
-  addSlotBtn.addEventListener('click', addSlot);
-  removeSlotBtn.addEventListener('click', removeSlot);
 
   // Share modal
   shareBtn.addEventListener('click', openShareModal);

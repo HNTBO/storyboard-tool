@@ -800,7 +800,7 @@ app.get('/api/projects', async (req, res) => {
 // POST /api/projects - Create a new project
 app.post('/api/projects', async (req, res) => {
   try {
-    const { name } = req.body;
+    const { name, initialSlots = 50 } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ error: 'Project name is required' });
@@ -808,6 +808,7 @@ app.post('/api/projects', async (req, res) => {
 
     const projectName = name.trim();
     const projectDir = path.join(PROJECTS_DIR, projectName);
+    const slots = Math.max(0, Math.min(500, parseInt(initialSlots) || 50));
 
     // Check if already exists
     try {
@@ -817,11 +818,20 @@ app.post('/api/projects', async (req, res) => {
       // Good - doesn't exist yet
     }
 
+    // Create storyboard with custom initial slots
+    const storyboardData = {
+      ...DEFAULT_STORYBOARD,
+      gridConfig: {
+        ...DEFAULT_STORYBOARD.gridConfig,
+        totalSlots: slots
+      }
+    };
+
     // Create project structure
     await fs.mkdir(path.join(projectDir, 'shots'), { recursive: true });
     await fs.writeFile(
       path.join(projectDir, 'storyboard-data.json'),
-      JSON.stringify(DEFAULT_STORYBOARD, null, 2)
+      JSON.stringify(storyboardData, null, 2)
     );
 
     res.json({ success: true, name: projectName });

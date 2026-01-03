@@ -471,10 +471,47 @@ textarea {
   color: var(--text-muted);
 }
 
+.card__empty-plus {
+  font-size: 2rem;
+  font-weight: 300;
+  opacity: 0.6;
+  line-height: 1;
+}
+
 .card__empty-number {
-  font-size: 1.5rem;
+  font-size: 0.875rem;
   font-weight: 600;
   opacity: 0.5;
+  margin-top: var(--spacing-xs);
+}
+
+/* Empty slot with image area for delete button positioning */
+.card--empty .card__image-area {
+  aspect-ratio: 16/9;
+  position: relative;
+}
+
+/* Show delete button on empty slot hover */
+.card--empty:hover .card__actions {
+  opacity: 1;
+}
+
+/* Add new slot card at end of grid */
+.card--add-new {
+  cursor: pointer;
+  border-style: dashed;
+  opacity: 0.5;
+  transition: all 0.2s ease;
+}
+
+.card--add-new:hover {
+  opacity: 0.8;
+  border-color: var(--accent-gold);
+}
+
+.card--add-new .card__empty-content {
+  height: 100%;
+  aspect-ratio: 16/9;
 }
 
 /* Drag states */

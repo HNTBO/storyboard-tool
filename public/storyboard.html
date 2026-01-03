@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Storyboard Tool</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap"
+    rel="stylesheet">
+</head>
+
+<body>
+  <header class="header">
+    <div class="header__project">
+      <select id="project-select" class="project-select">
+        <option value="">Loading...</option>
+      </select>
+      <button id="new-project-btn" class="btn btn--small" title="New Project">+</button>
+    </div>
+    <nav class="main-nav">
+      <a href="storyboard.html" class="main-nav__link main-nav__link--active">Storyboard</a>
+      <a href="characters.html" class="main-nav__link">Characters</a>
+      <a href="locations.html" class="main-nav__link">Locations</a>
+      <a href="objects.html" class="main-nav__link">Objects</a>
+    </nav>
+    <h1 class="header__title" id="project-title">Loading...</h1>
+    <p class="header__subtitle">Storyboard</p>
+    <div class="header__controls">
+      <button id="snapshots-btn" class="btn btn--secondary" title="Save/restore versions">Snapshots</button>
+      <button id="share-btn" class="btn btn--secondary" title="Share with client">Share</button>
+      <div class="grid-controls">
+        <label>
+          Columns:
+          <select id="columns-select">
+            <option value="1">1</option>
+            <option value="5">5</option>
+            <option value="8">8</option>
+            <option value="10" selected>10</option>
+            <option value="12">12</option>
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" id="status-toggle" checked>
+          Show Status
+        </label>
+        <label>
+          <input type="checkbox" id="responsive-toggle">
+          Responsive
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div id="storyboard-grid" class="storyboard-grid"></div>
+  </main>
+
+  <!-- Add Shot Modal -->
+  <div id="add-shot-modal" class="modal">
+    <div class="modal__content">
+      <h2>New Shot</h2>
+      <form id="add-shot-form">
+        <label>
+          Shot Title:
+          <input type="text" id="shot-title-input" placeholder="e.g., Mirror Reflection" required>
+        </label>
+        <p class="modal__hint">This will create a folder for images, videos, and prompts.</p>
+        <div class="modal__actions">
+          <button type="button" class="btn btn--secondary" id="cancel-add-btn">Cancel</button>
+          <button type="submit" class="btn btn--primary">Create Shot</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete Confirmation Modal -->
+  <div id="delete-modal" class="modal">
+    <div class="modal__content">
+      <h2>Delete Shot</h2>
+      <p>Are you sure you want to delete "<span id="delete-shot-title"></span>"?</p>
+      <label class="modal__checkbox">
+        <input type="checkbox" id="delete-folder-checkbox">
+        Also delete the folder and all files
+      </label>
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="cancel-delete-btn">Cancel</button>
+        <button type="button" class="btn btn--danger" id="confirm-delete-btn">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- New Project Modal -->
+  <div id="new-project-modal" class="modal">
+    <div class="modal__content">
+      <h2>New Project</h2>
+      <form id="new-project-form">
+        <label>
+          Project Name:
+          <input type="text" id="project-name-input" placeholder="e.g., Music Video" required>
+        </label>
+        <label>
+          Initial Shots:
+          <input type="number" id="initial-shots-input" placeholder="e.g., 50" min="0" max="500" value="50">
+        </label>
+        <p class="modal__hint">Number of empty slots to create for your storyboard.</p>
+        <div class="modal__actions">
+          <button type="button" class="btn btn--secondary" id="cancel-project-btn">Cancel</button>
+          <button type="button" class="btn btn--secondary" id="empty-canvas-btn">Empty Canvas</button>
+          <button type="submit" class="btn btn--primary">Create Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Share Modal -->
+  <div id="share-modal" class="modal">
+    <div class="modal__content modal__content--wide">
+      <h2>Share Storyboard</h2>
+      <p class="modal__hint">Create read-only links to share with clients. They can view but not edit.</p>
+
+      <div class="share-create">
+        <input type="text" id="share-name-input" placeholder="Link name (e.g., Client Review)" class="share-name-input">
+        <select id="share-expiry-select" class="share-expiry-select">
+          <option value="">No expiry</option>
+          <option value="1">1 day</option>
+          <option value="7">7 days</option>
+          <option value="30">30 days</option>
+        </select>
+        <button id="create-share-btn" class="btn btn--primary">Create Link</button>
+      </div>
+
+      <div id="share-list" class="share-list">
+        <!-- Share links will be rendered here -->
+      </div>
+
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="close-share-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Snapshots Modal -->
+  <div id="snapshots-modal" class="modal">
+    <div class="modal__content modal__content--wide">
+      <h2>Snapshots</h2>
+      <p class="modal__hint">Save the current state of your storyboard. Restore to revert to a previous version.</p>
+
+      <div class="snapshot-create">
+        <input type="text" id="snapshot-name-input" placeholder="Snapshot name (e.g., Client V2)"
+          class="snapshot-name-input">
+        <button id="create-snapshot-btn" class="btn btn--primary">Save Snapshot</button>
+      </div>
+
+      <div id="snapshot-list" class="snapshot-list">
+        <!-- Snapshots will be rendered here -->
+      </div>
+
+      <div class="modal__actions">
+        <button type="button" class="btn btn--secondary" id="close-snapshots-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading overlay -->
+  <div id="loading" class="loading">
+    <div class="loading__spinner"></div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/storyboard.js"></script>
+</body>
+
+</html>

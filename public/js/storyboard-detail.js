@@ -60,7 +60,7 @@ async function init() {
 
   if (!shotId) {
     Toast.error('No shot specified');
-    setTimeout(() => window.location.href = 'index.html', 1500);
+    setTimeout(() => window.location.href = 'storyboard.html', 1500);
     return;
   }
 
@@ -98,7 +98,7 @@ async function init() {
   } catch (err) {
     console.error('Failed to load shot:', err);
     Toast.error('Failed to load shot details');
-    const redirectUrl = shareToken ? `/share/${shareToken}` : 'index.html';
+    const redirectUrl = shareToken ? `/share/${shareToken}` : 'storyboard.html';
     setTimeout(() => window.location.href = redirectUrl, 1500);
   } finally {
     Loading.hide();
