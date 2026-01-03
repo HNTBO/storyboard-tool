@@ -7,6 +7,7 @@ let charactersData = null;
 let projectData = null;
 let deleteTargetId = null;
 let sortableInstance = null;
+let shareMode = null; // null = admin mode, object = read-only share info
 
 // DOM Elements
 const entityGrid = document.getElementById('entity-grid');
@@ -40,6 +41,39 @@ const headerSlider = document.getElementById('header-columns-slider');
 let gridColumns = 5;
 
 /**
+ * Add read-only banner for share views
+ */
+function addReadOnlyBanner() {
+  const banner = document.createElement('div');
+  banner.className = 'read-only-banner';
+  banner.innerHTML = `
+    <span>👁️ Read-only view</span>
+    <span class="read-only-share-name">${shareMode.shareName}</span>
+  `;
+  document.body.insertBefore(banner, document.body.firstChild);
+}
+
+/**
+ * Update navigation links to preserve share token
+ */
+function updateNavLinksForShare() {
+  if (!shareMode) return;
+  const navLinks = document.querySelectorAll('.main-nav__link');
+  navLinks.forEach(link => {
+    const href = link.getAttribute('href');
+    if (href.includes('storyboard')) {
+      link.setAttribute('href', `/share/${shareMode.token}`);
+    } else if (href.includes('characters')) {
+      link.setAttribute('href', `/share/${shareMode.token}/characters`);
+    } else if (href.includes('locations')) {
+      link.setAttribute('href', `/share/${shareMode.token}/locations`);
+    } else if (href.includes('objects')) {
+      link.setAttribute('href', `/share/${shareMode.token}/objects`);
+    }
+  });
+}
+
+/**
  * Initialize
  */
 async function init() {
@@ -48,8 +82,27 @@ async function init() {
 
   try {
     Loading.show();
-    await loadProjects();
-    await loadCharacters();
+
+    // Check if this is a share view
+    shareMode = await API.checkShareMode();
+
+    if (shareMode) {
+      // Read-only share mode
+      document.body.classList.add('read-only-mode');
+      addReadOnlyBanner();
+      updateNavLinksForShare();
+
+      projectTitle.textContent = shareMode.project;
+      document.title = `${shareMode.project} - Characters (View Only)`;
+
+      charactersData = await API.getSharedCharacters(shareMode.token);
+      renderGrid();
+    } else {
+      // Admin mode
+      await loadProjects();
+      await loadCharacters();
+    }
+
     bindEvents();
   } catch (err) {
     console.error('Failed to initialize:', err);
@@ -95,9 +148,11 @@ function renderGrid() {
         ? `<img class="card__thumbnail" src="/${item.thumbnailPath}" alt="${item.name}" loading="lazy">`
         : `<div class="card__empty-content"><span style="font-size: 2rem; opacity: 0.3;">👤</span></div>`
       }
+          ${!shareMode ? `
           <div class="card__actions">
             <button class="card__action-btn card__action-btn--delete" data-action="delete" title="Delete">✕</button>
           </div>
+          ` : ''}
         </div>
         <div class="card__caption">
           <span class="card__title">${item.name}</span>
@@ -107,23 +162,27 @@ function renderGrid() {
     `).join('');
   }
 
-  // Add the empty "+" card at the end
-  html += `
-    <div class="card card--empty card--add-new" data-action="add-new" title="Add a new character">
-      <div class="card__empty-content">
-        <span class="card__empty-plus" style="font-size: 3rem;">+</span>
+  // Add the empty "+" card at the end (only in admin mode)
+  if (!shareMode) {
+    html += `
+      <div class="card card--empty card--add-new" data-action="add-new" title="Add a new character">
+        <div class="card__empty-content">
+          <span class="card__empty-plus" style="font-size: 3rem;">+</span>
+        </div>
       </div>
-    </div>
-  `;
+    `;
+  }
 
   entityGrid.innerHTML = html;
 
-  // Attach drag handlers after rendering
-  document.querySelectorAll('.entity-card').forEach(card => {
-    API.setDragDropHandlers(card, card.dataset.id, 'characters', async () => {
-      await loadCharacters();
+  // Attach drag handlers after rendering (only in admin mode)
+  if (!shareMode) {
+    document.querySelectorAll('.entity-card').forEach(card => {
+      API.setDragDropHandlers(card, card.dataset.id, 'characters', async () => {
+        await loadCharacters();
+      });
     });
-  });
+  }
 }
 
 /**

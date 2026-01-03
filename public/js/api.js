@@ -265,16 +265,18 @@ const API = {
 
   /**
    * Check if current page is a share view and get share info
+   * Handles both /share/:token and /share/:token/:page patterns
    */
   async checkShareMode() {
-    const match = window.location.pathname.match(/^\/share\/([a-f0-9]+)$/);
+    const match = window.location.pathname.match(/^\/share\/([a-f0-9]+)(\/.*)?$/);
     if (!match) return null;
 
     const token = match[1];
+    const page = match[2] ? match[2].replace('/', '') : 'storyboard'; // Default to storyboard
     const response = await fetch(`/api/share/${token}`);
     if (!response.ok) return null;
 
-    return { token, ...(await response.json()) };
+    return { token, page, ...(await response.json()) };
   },
 
   /**
@@ -295,6 +297,39 @@ const API = {
     const response = await fetch(`/api/share/${token}/shots/${encodeURIComponent(id)}`);
     if (!response.ok) {
       throw new Error('Failed to fetch shared shot');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get characters for a share token
+   */
+  async getSharedCharacters(token) {
+    const response = await fetch(`/api/share/${token}/characters`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch shared characters');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get locations for a share token
+   */
+  async getSharedLocations(token) {
+    const response = await fetch(`/api/share/${token}/locations`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch shared locations');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get objects for a share token
+   */
+  async getSharedObjects(token) {
+    const response = await fetch(`/api/share/${token}/objects`);
+    if (!response.ok) {
+      throw new Error('Failed to fetch shared objects');
     }
     return response.json();
   },

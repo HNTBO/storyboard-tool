@@ -83,6 +83,7 @@ async function init() {
       // Read-only share mode
       document.body.classList.add('read-only-mode');
       addReadOnlyBanner();
+      updateNavLinksForShare();
 
       projectTitle.textContent = shareMode.project;
       document.title = `${shareMode.project} - Storyboard (View Only)`;
@@ -127,6 +128,26 @@ function addReadOnlyBanner() {
   banner.className = 'read-only-banner';
   banner.innerHTML = `Viewing: ${shareMode.shareName} (Read-only)`;
   document.body.insertBefore(banner, document.body.firstChild);
+}
+
+/**
+ * Update navigation links to preserve share token
+ */
+function updateNavLinksForShare() {
+  if (!shareMode) return;
+  const navLinks = document.querySelectorAll('.main-nav__link');
+  navLinks.forEach(link => {
+    const href = link.getAttribute('href');
+    if (href.includes('storyboard')) {
+      link.setAttribute('href', `/share/${shareMode.token}`);
+    } else if (href.includes('characters')) {
+      link.setAttribute('href', `/share/${shareMode.token}/characters`);
+    } else if (href.includes('locations')) {
+      link.setAttribute('href', `/share/${shareMode.token}/locations`);
+    } else if (href.includes('objects')) {
+      link.setAttribute('href', `/share/${shareMode.token}/objects`);
+    }
+  });
 }
 
 /**
@@ -1212,15 +1233,17 @@ async function handleColumnsChange(value, sourceElement = null) {
 
   updateGridStyles();
   
-  // Debounced save
-  if (saveTimeout) clearTimeout(saveTimeout);
-  saveTimeout = setTimeout(async () => {
-    try {
-      await API.saveStoryboard(storyboardData);
-    } catch (err) {
-      console.error('Failed to save config:', err);
-    }
-  }, 500);
+  // Debounced save (skip in share mode - local only)
+  if (!shareMode) {
+    if (saveTimeout) clearTimeout(saveTimeout);
+    saveTimeout = setTimeout(async () => {
+      try {
+        await API.saveStoryboard(storyboardData);
+      } catch (err) {
+        console.error('Failed to save config:', err);
+      }
+    }, 500);
+  }
 }
 
 /**
@@ -1229,6 +1252,9 @@ async function handleColumnsChange(value, sourceElement = null) {
 async function handleTitleChange() {
   storyboardData.gridConfig.showTitle = titleToggle.checked;
   grid.classList.toggle('hide-titles', !titleToggle.checked);
+  
+  // Skip save in share mode - local only
+  if (shareMode) return;
   
   try {
     await API.saveStoryboard(storyboardData);
@@ -1241,43 +1267,55 @@ async function handleTitleChange() {
  * Bind event listeners
  */
 function bindEvents() {
-  // Skip admin-only bindings in share mode
-  if (shareMode) return;
+  // ========== ADMIN-ONLY BINDINGS (skip in share mode) ==========
+  if (!shareMode) {
+    // Project switching
+    // projectSelect.addEventListener('change', (e) => switchProject(e.target.value)); // Removed in favor of list
+    newProjectBtn.addEventListener('click', openNewProjectModal);
+    cancelProjectBtn.addEventListener('click', closeNewProjectModal);
+    newProjectForm.addEventListener('submit', handleNewProject);
+    emptyCanvasBtn.addEventListener('click', () => handleNewProject(null, true));
 
-  // Project switching
-  // projectSelect.addEventListener('change', (e) => switchProject(e.target.value)); // Removed in favor of list
-  newProjectBtn.addEventListener('click', openNewProjectModal);
-  cancelProjectBtn.addEventListener('click', closeNewProjectModal);
-  newProjectForm.addEventListener('submit', handleNewProject);
-  emptyCanvasBtn.addEventListener('click', () => handleNewProject(null, true));
+    // New Project Slider Sync
+    if (newProjectShotsSlider && newProjectShotsInput) {
+      newProjectShotsSlider.addEventListener('input', () => {
+        newProjectShotsInput.value = newProjectShotsSlider.value;
+      });
+      newProjectShotsInput.addEventListener('input', () => {
+        let val = parseInt(newProjectShotsInput.value) || 0;
+        // Allow input up to 500, but slider caps visual at 99
+        val = Math.max(0, Math.min(500, val));
+        // Update slider only if within range, or cap at max
+        newProjectShotsSlider.value = Math.min(val, 99);
+      });
+    }
 
-  // New Project Slider Sync
-  if (newProjectShotsSlider && newProjectShotsInput) {
-    newProjectShotsSlider.addEventListener('input', () => {
-      newProjectShotsInput.value = newProjectShotsSlider.value;
-    });
-    newProjectShotsInput.addEventListener('input', () => {
-      let val = parseInt(newProjectShotsInput.value) || 0;
-      // Allow input up to 500, but slider caps visual at 99
-      val = Math.max(0, Math.min(500, val));
-      // Update slider only if within range, or cap at max
-      newProjectShotsSlider.value = Math.min(val, 99);
-    });
+    // Delete Project Modal
+    if (confirmDeleteProjectBtn) confirmDeleteProjectBtn.addEventListener('click', handleDeleteProject);
+    if (cancelDeleteProjectBtn) cancelDeleteProjectBtn.addEventListener('click', closeDeleteProjectModal);
+
+    // Add shot modal
+    cancelAddBtn.addEventListener('click', closeAddModal);
+    addShotForm.addEventListener('submit', handleAddShot);
+
+    // Delete Shot
+    cancelDeleteBtn.addEventListener('click', closeDeleteModal);
+    confirmDeleteBtn.addEventListener('click', handleDelete);
+
+    // Share modal (admin only - viewers shouldn't create shares)
+    shareBtn.addEventListener('click', openShareModal);
+    closeShareBtn.addEventListener('click', closeShareModal);
+    createShareBtn.addEventListener('click', handleCreateShare);
+
+    // Snapshot modal (admin only)
+    snapshotsBtn.addEventListener('click', openSnapshotsModal);
+    closeSnapshotsBtn.addEventListener('click', closeSnapshotsModal);
+    createSnapshotBtn.addEventListener('click', handleCreateSnapshot);
   }
 
-  // Delete Project Modal
-  if (confirmDeleteProjectBtn) confirmDeleteProjectBtn.addEventListener('click', handleDeleteProject);
-  if (cancelDeleteProjectBtn) cancelDeleteProjectBtn.addEventListener('click', closeDeleteProjectModal);
-
-  // Add shot modal
-  cancelAddBtn.addEventListener('click', closeAddModal);
-  addShotForm.addEventListener('submit', handleAddShot);
-
-  // Delete Shot
-  cancelDeleteBtn.addEventListener('click', closeDeleteModal);
-  confirmDeleteBtn.addEventListener('click', handleDelete);
-
-  // Settings modal
+  // ========== READ-ONLY COMPATIBLE BINDINGS (always bind) ==========
+  
+  // Settings modal (view-only settings in share mode)
   settingsBtn.addEventListener('click', openSettingsModal);
   closeSettingsBtn.addEventListener('click', closeSettingsModal);
   
@@ -1317,17 +1355,7 @@ function bindEvents() {
     titleToggle.addEventListener('change', handleTitleChange);
   }
 
-  // Share modal
-  shareBtn.addEventListener('click', openShareModal);
-  closeShareBtn.addEventListener('click', closeShareModal);
-  createShareBtn.addEventListener('click', handleCreateShare);
-
-  // Snapshot modal
-  snapshotsBtn.addEventListener('click', openSnapshotsModal);
-  closeSnapshotsBtn.addEventListener('click', closeSnapshotsModal);
-  createSnapshotBtn.addEventListener('click', handleCreateSnapshot);
-
-  // Close modals on backdrop click
+  // Close modals on backdrop click (only bind for modals that exist in share mode)
   addShotModal.addEventListener('click', (e) => {
     if (e.target === addShotModal) closeAddModal();
   });

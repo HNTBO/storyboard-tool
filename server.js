@@ -116,9 +116,12 @@ app.use(express.json());
 // Serve read-only view for share links
 app.get('/share/:token', async (req, res) => {
   const { token } = req.params;
+  console.log(`[SHARE] Checking token: ${token}`);
   const result = await findProjectByToken(token);
+  console.log(`[SHARE] Result for ${token}:`, result);
 
   if (!result) {
+    console.log(`[SHARE] Token ${token} not found, returning 404`);
     return res.status(404).send(`
       <!DOCTYPE html>
       <html><head><title>Not Found</title></head>
@@ -129,8 +132,60 @@ app.get('/share/:token', async (req, res) => {
     `);
   }
 
+  console.log(`[SHARE] Token ${token} valid, serving storyboard.html`);
   // Serve the main page with a flag indicating read-only mode
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  res.sendFile(path.join(__dirname, 'public', 'storyboard.html'));
+});
+
+// Serve read-only view for share links - Characters page
+app.get('/share/:token/characters', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+  if (!result) {
+    return res.status(404).send(`
+      <!DOCTYPE html>
+      <html><head><title>Not Found</title></head>
+      <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+        <h1>Link Not Found</h1>
+        <p>This share link is invalid or has expired.</p>
+      </body></html>
+    `);
+  }
+  res.sendFile(path.join(__dirname, 'public', 'characters.html'));
+});
+
+// Serve read-only view for share links - Locations page
+app.get('/share/:token/locations', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+  if (!result) {
+    return res.status(404).send(`
+      <!DOCTYPE html>
+      <html><head><title>Not Found</title></head>
+      <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+        <h1>Link Not Found</h1>
+        <p>This share link is invalid or has expired.</p>
+      </body></html>
+    `);
+  }
+  res.sendFile(path.join(__dirname, 'public', 'locations.html'));
+});
+
+// Serve read-only view for share links - Objects page
+app.get('/share/:token/objects', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+  if (!result) {
+    return res.status(404).send(`
+      <!DOCTYPE html>
+      <html><head><title>Not Found</title></head>
+      <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+        <h1>Link Not Found</h1>
+        <p>This share link is invalid or has expired.</p>
+      </body></html>
+    `);
+  }
+  res.sendFile(path.join(__dirname, 'public', 'objects.html'));
 });
 
 // API endpoint to check share token and get project info
@@ -221,6 +276,63 @@ app.get('/api/share/:token/shots/:id', async (req, res) => {
   } catch (err) {
     console.error('Error getting shared shot:', err);
     res.status(500).json({ error: 'Failed to get shot details' });
+  }
+});
+
+// Read-only characters endpoint for share views
+app.get('/api/share/:token/characters', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).json({ error: 'Invalid or expired share link' });
+  }
+
+  try {
+    const dataFile = path.join(PROJECTS_DIR, result.project, 'characters-data.json');
+    const data = await fs.readFile(dataFile, 'utf-8');
+    res.json(JSON.parse(data));
+  } catch (err) {
+    console.error('Error reading shared characters:', err);
+    res.status(500).json({ error: 'Failed to load characters' });
+  }
+});
+
+// Read-only locations endpoint for share views
+app.get('/api/share/:token/locations', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).json({ error: 'Invalid or expired share link' });
+  }
+
+  try {
+    const dataFile = path.join(PROJECTS_DIR, result.project, 'locations-data.json');
+    const data = await fs.readFile(dataFile, 'utf-8');
+    res.json(JSON.parse(data));
+  } catch (err) {
+    console.error('Error reading shared locations:', err);
+    res.status(500).json({ error: 'Failed to load locations' });
+  }
+});
+
+// Read-only objects endpoint for share views
+app.get('/api/share/:token/objects', async (req, res) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).json({ error: 'Invalid or expired share link' });
+  }
+
+  try {
+    const dataFile = path.join(PROJECTS_DIR, result.project, 'objects-data.json');
+    const data = await fs.readFile(dataFile, 'utf-8');
+    res.json(JSON.parse(data));
+  } catch (err) {
+    console.error('Error reading shared objects:', err);
+    res.status(500).json({ error: 'Failed to load objects' });
   }
 });
 
