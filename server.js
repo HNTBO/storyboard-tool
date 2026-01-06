@@ -542,6 +542,9 @@ async function initializeData() {
       await fs.writeFile(getObjectsDataFile(), JSON.stringify(DEFAULT_OBJECTS, null, 2));
       console.log(`Created default objects-data.json for project: ${activeProject}`);
     }
+    
+    // Run version migration for existing shots
+    await migrateAllShotsToVersioned();
   } catch (err) {
     console.error('Error initializing data:', err);
   }
@@ -675,6 +678,240 @@ async function getFilesInDir(dir, extensions) {
   } catch {
     return [];
   }
+}
+
+// ============ VERSION HELPERS ============
+
+const MARKDOWN_EXTENSIONS = ['.md'];
+
+/**
+ * Check if a shot folder uses the old flat structure (no version subfolders)
+ */
+async function isLegacyShotFolder(shotDir) {
+  try {
+    // Check if images/ or videos/ exist directly in shotDir (old structure)
+    const imagesDir = path.join(shotDir, 'images');
+    const videosDir = path.join(shotDir, 'videos');
+    
+    let hasLegacyImages = false;
+    let hasLegacyVideos = false;
+    
+    try {
+      const stat = await fs.stat(imagesDir);
+      hasLegacyImages = stat.isDirectory();
+    } catch { }
+    
+    try {
+      const stat = await fs.stat(videosDir);
+      hasLegacyVideos = stat.isDirectory();
+    } catch { }
+    
+    // Also check there's no v01 folder yet
+    try {
+      await fs.access(path.join(shotDir, 'v01'));
+      return false; // Already migrated
+    } catch { }
+    
+    return hasLegacyImages || hasLegacyVideos;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Get list of version folders in a shot directory
+ * Returns array like ['v01', 'v02', 'v03'] sorted ascending
+ */
+async function getVersionFolders(shotDir) {
+  try {
+    const entries = await fs.readdir(shotDir, { withFileTypes: true });
+    const versions = entries
+      .filter(e => e.isDirectory() && /^v\d{2}$/.test(e.name))
+      .map(e => e.name)
+      .sort();
+    return versions;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Get the next version number for a shot (e.g., 'v04' if v01, v02, v03 exist)
+ */
+async function getNextVersionNumber(shotDir) {
+  const versions = await getVersionFolders(shotDir);
+  if (versions.length === 0) return 'v01';
+  
+  const lastVersion = versions[versions.length - 1];
+  const num = parseInt(lastVersion.slice(1), 10);
+  return `v${String(num + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Get version data (images, videos, prompts) for a specific version
+ */
+async function getVersionData(shotDir, version, shotFolderName) {
+  const versionDir = path.join(shotDir, version);
+  const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+  const videoExtensions = ['.mp4', '.webm', '.mov'];
+  
+  const images = await getFilesInDir(path.join(versionDir, 'images'), imageExtensions);
+  const videos = await getFilesInDir(path.join(versionDir, 'videos'), videoExtensions);
+  
+  // Check for prompt files
+  let imagePrompt = null;
+  let videoPrompt = null;
+  
+  try {
+    imagePrompt = await fs.readFile(path.join(versionDir, 'image_prompt.md'), 'utf-8');
+  } catch { }
+  
+  try {
+    videoPrompt = await fs.readFile(path.join(versionDir, 'video_prompt.md'), 'utf-8');
+  } catch { }
+  
+  return {
+    version,
+    images: images.map(f => `shots/${shotFolderName}/${version}/images/${f}`),
+    videos: videos.map(f => `shots/${shotFolderName}/${version}/videos/${f}`),
+    hasImagePrompt: !!imagePrompt,
+    hasVideoPrompt: !!videoPrompt,
+    imagePrompt,
+    videoPrompt
+  };
+}
+
+/**
+ * Migrate a legacy shot folder to the versioned structure
+ * Moves images/, videos/ into v01/, keeps notes.md at root
+ */
+async function migrateShotToVersioned(shotDir, shotTitle) {
+  console.log(`  [Migration] Migrating shot: ${shotTitle}`);
+  
+  const v01Dir = path.join(shotDir, 'v01');
+  await fs.mkdir(v01Dir, { recursive: true });
+  await fs.mkdir(path.join(v01Dir, 'images'), { recursive: true });
+  await fs.mkdir(path.join(v01Dir, 'videos'), { recursive: true });
+  
+  // Move images
+  const oldImagesDir = path.join(shotDir, 'images');
+  try {
+    const images = await fs.readdir(oldImagesDir);
+    for (const img of images) {
+      await fs.rename(
+        path.join(oldImagesDir, img),
+        path.join(v01Dir, 'images', img)
+      );
+    }
+    await fs.rmdir(oldImagesDir);
+    console.log(`    Moved ${images.length} images to v01/`);
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn(`    Warning moving images: ${err.message}`);
+  }
+  
+  // Move videos
+  const oldVideosDir = path.join(shotDir, 'videos');
+  try {
+    const videos = await fs.readdir(oldVideosDir);
+    for (const vid of videos) {
+      await fs.rename(
+        path.join(oldVideosDir, vid),
+        path.join(v01Dir, 'videos', vid)
+      );
+    }
+    await fs.rmdir(oldVideosDir);
+    console.log(`    Moved ${videos.length} videos to v01/`);
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.warn(`    Warning moving videos: ${err.message}`);
+  }
+  
+  // Keep prompts.md at root as notes.md (or rename if already notes.md exists)
+  // prompts.md in old system was general notes, not versioned prompts
+  const oldPromptsPath = path.join(shotDir, 'prompts.md');
+  const notesPath = path.join(shotDir, 'notes.md');
+  
+  try {
+    await fs.access(oldPromptsPath);
+    // If notes.md doesn't exist, rename prompts.md to notes.md
+    try {
+      await fs.access(notesPath);
+      // notes.md exists, keep prompts.md as-is (user can clean up)
+    } catch {
+      // notes.md doesn't exist, rename prompts.md
+      await fs.rename(oldPromptsPath, notesPath);
+      console.log(`    Renamed prompts.md to notes.md`);
+    }
+  } catch { }
+  
+  console.log(`  [Migration] Completed: ${shotTitle}`);
+}
+
+/**
+ * Run migration for all shots in the active project
+ */
+async function migrateAllShotsToVersioned() {
+  console.log('[Migration] Checking for shots needing migration...');
+  
+  const shotsDir = getShotsDir();
+  let migratedCount = 0;
+  
+  try {
+    const entries = await fs.readdir(shotsDir, { withFileTypes: true });
+    const shotFolders = entries.filter(e => e.isDirectory() && !e.name.startsWith('_'));
+    
+    for (const folder of shotFolders) {
+      const shotDir = path.join(shotsDir, folder.name);
+      
+      if (await isLegacyShotFolder(shotDir)) {
+        await migrateShotToVersioned(shotDir, folder.name);
+        migratedCount++;
+      }
+    }
+    
+    if (migratedCount > 0) {
+      console.log(`[Migration] Migrated ${migratedCount} shots to versioned structure.`);
+      
+      // Update thumbnail paths in storyboard data
+      console.log('[Migration] Updating thumbnail paths in storyboard data...');
+      const storyboard = await readStoryboard();
+      let pathsUpdated = 0;
+      
+      for (const card of storyboard.cards) {
+        if (card.thumbnailPath) {
+          // Transform: shots/folder/images/file.png -> shots/folder/v01/images/file.png
+          const match = card.thumbnailPath.match(/^(shots\/[^/]+)\/(images\/[^/]+)$/);
+          if (match) {
+            card.thumbnailPath = `${match[1]}/v01/${match[2]}`;
+            pathsUpdated++;
+          }
+        }
+      }
+      
+      if (pathsUpdated > 0) {
+        await writeStoryboard(storyboard);
+        console.log(`[Migration] Updated ${pathsUpdated} thumbnail paths.`);
+      }
+    } else {
+      console.log('[Migration] All shots already use versioned structure.');
+    }
+  } catch (err) {
+    console.error('[Migration] Error during migration:', err);
+  }
+}
+
+/**
+ * Create prompt file with frontmatter
+ */
+function createPromptContent(content, type, version, shotName) {
+  const frontmatter = `---
+created: ${new Date().toISOString()}
+type: ${type}
+version: ${parseInt(version.slice(1), 10)}
+shot: ${shotName}
+---
+
+`;
+  return frontmatter + content;
 }
 
 /**
@@ -1463,7 +1700,7 @@ gothic horror, dark oil painting, monochrome chiaroscuro, haunting realism, cath
   }
 });
 
-// GET /api/shots/:id - Get shot details with file listings
+// GET /api/shots/:id - Get shot details with version listings
 app.get('/api/shots/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -1478,21 +1715,16 @@ app.get('/api/shots/:id', async (req, res) => {
     const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
     const shotDir = path.join(getShotsDir(), folderName);
 
-    // Get files
-    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const videoExtensions = ['.mp4', '.webm', '.mov'];
+    // Get versions
+    const versions = await getVersionFolders(shotDir);
+    
+    // Get version data for each version
+    const versionsData = await Promise.all(
+      versions.map(v => getVersionData(shotDir, v, folderName))
+    );
 
-    const images = await getFilesInDir(path.join(shotDir, 'images'), imageExtensions);
-    const videos = await getFilesInDir(path.join(shotDir, 'videos'), videoExtensions);
-
-    // Read prompts and notes
-    let prompts = '';
+    // Read notes (stays at root level)
     let notes = '';
-
-    try {
-      prompts = await fs.readFile(path.join(shotDir, 'prompts.md'), 'utf-8');
-    } catch { }
-
     try {
       notes = await fs.readFile(path.join(shotDir, 'notes.md'), 'utf-8');
     } catch { }
@@ -1500,9 +1732,7 @@ app.get('/api/shots/:id', async (req, res) => {
     res.json({
       ...card,
       folderName: folderName,
-      images: images.map(f => `shots/${folderName}/images/${f}`),
-      videos: videos.map(f => `shots/${folderName}/videos/${f}`),
-      prompts,
+      versions: versionsData,
       notes
     });
   } catch (err) {
@@ -1517,7 +1747,280 @@ function getFolderPath(card) {
   return path.join(getShotsDir(), folderName);
 }
 
-// PUT /api/shots/:id/prompts - Update prompts.md
+// ============ VERSION ENDPOINTS ============
+
+// POST /api/shots/:id/versions - Create a new version
+app.post('/api/shots/:id/versions', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    const newVersion = await getNextVersionNumber(shotDir);
+    const versionDir = path.join(shotDir, newVersion);
+
+    // Create version folder structure
+    await fs.mkdir(path.join(versionDir, 'images'), { recursive: true });
+    await fs.mkdir(path.join(versionDir, 'videos'), { recursive: true });
+
+    console.log(`  Created version ${newVersion} for shot: ${card.title}`);
+
+    res.json({
+      success: true,
+      version: newVersion
+    });
+  } catch (err) {
+    console.error('Error creating version:', err);
+    res.status(500).json({ error: 'Failed to create version' });
+  }
+});
+
+// POST /api/shots/:id/versions/:version/prompt/:type - Save prompt from clipboard
+app.post('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
+  try {
+    const { id, version, type } = req.params;
+    const { content } = req.body;
+
+    if (type !== 'image' && type !== 'video') {
+      return res.status(400).json({ error: 'Type must be "image" or "video"' });
+    }
+
+    if (!content || typeof content !== 'string') {
+      return res.status(400).json({ error: 'Content is required' });
+    }
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    const versionDir = path.join(shotDir, version);
+
+    // Check version exists
+    try {
+      await fs.access(versionDir);
+    } catch {
+      return res.status(404).json({ error: 'Version not found' });
+    }
+
+    // Create prompt file with frontmatter
+    const promptContent = createPromptContent(content, type, version, card.title);
+    const filename = `${type}_prompt.md`;
+    await fs.writeFile(path.join(versionDir, filename), promptContent);
+
+    console.log(`  Saved ${type} prompt for ${card.title} ${version}`);
+
+    res.json({ success: true, filename });
+  } catch (err) {
+    console.error('Error saving prompt:', err);
+    res.status(500).json({ error: 'Failed to save prompt' });
+  }
+});
+
+// GET /api/shots/:id/versions/:version/prompt/:type - Get prompt content
+app.get('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
+  try {
+    const { id, version, type } = req.params;
+
+    if (type !== 'image' && type !== 'video') {
+      return res.status(400).json({ error: 'Type must be "image" or "video"' });
+    }
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    const filename = `${type}_prompt.md`;
+    const promptPath = path.join(shotDir, version, filename);
+
+    try {
+      const content = await fs.readFile(promptPath, 'utf-8');
+      res.json({ content });
+    } catch {
+      res.status(404).json({ error: 'Prompt not found' });
+    }
+  } catch (err) {
+    console.error('Error getting prompt:', err);
+    res.status(500).json({ error: 'Failed to get prompt' });
+  }
+});
+
+// POST /api/shots/:id/versions/:version/upload/:mediaType - Upload files to specific version
+app.post('/api/shots/:id/versions/:version/upload/:mediaType', async (req, res, next) => {
+  try {
+    const { id, version, mediaType } = req.params;
+
+    if (mediaType !== 'images' && mediaType !== 'videos') {
+      return res.status(400).json({ error: 'mediaType must be "images" or "videos"' });
+    }
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    const versionDir = path.join(shotDir, version);
+
+    // Check version exists
+    try {
+      await fs.access(versionDir);
+    } catch {
+      return res.status(404).json({ error: 'Version not found' });
+    }
+
+    const uploadDir = path.join(versionDir, mediaType);
+    await fs.mkdir(uploadDir, { recursive: true });
+
+    // Set upload parameters for multer
+    req.uploadDir = uploadDir;
+    req.uploadType = mediaType;
+
+    // Process upload
+    upload.array('files', 20)(req, res, async (err) => {
+      if (err) {
+        console.error('Upload error:', err);
+        return res.status(400).json({ error: err.message });
+      }
+
+      const uploadedFiles = req.files.map(f => ({
+        filename: f.filename,
+        path: `shots/${card.folderName}/${version}/${mediaType}/${f.filename}`,
+        size: f.size
+      }));
+
+      console.log(`  Uploaded ${uploadedFiles.length} ${mediaType} to ${card.title} ${version}`);
+
+      res.json({
+        success: true,
+        files: uploadedFiles
+      });
+    });
+  } catch (err) {
+    console.error('Error preparing upload:', err);
+    res.status(500).json({ error: 'Failed to upload files' });
+  }
+});
+
+// DELETE /api/shots/:id/versions/:version - Delete a version folder
+app.delete('/api/shots/:id/versions/:version', async (req, res) => {
+  try {
+    const { id, version } = req.params;
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    const versionDir = path.join(shotDir, version);
+
+    // Check version exists
+    try {
+      await fs.access(versionDir);
+    } catch {
+      return res.status(404).json({ error: 'Version not found' });
+    }
+
+    // Delete the version folder recursively
+    await fs.rm(versionDir, { recursive: true, force: true });
+    
+    console.log(`  Deleted version ${version} for shot: ${card.title}`);
+
+    res.json({ success: true, version });
+  } catch (err) {
+    console.error('Error deleting version:', err);
+    res.status(500).json({ error: 'Failed to delete version' });
+  }
+});
+
+// DELETE /api/shots/:id/versions/:version/media/:type - Delete a media file
+app.delete('/api/shots/:id/versions/:version/media/:type', async (req, res) => {
+  try {
+    const { id, version, type } = req.params;
+    const { path: filePath } = req.body;
+
+    if (type !== 'image' && type !== 'video') {
+      return res.status(400).json({ error: 'type must be "image" or "video"' });
+    }
+
+    if (!filePath) {
+      return res.status(400).json({ error: 'path is required' });
+    }
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    // Extract just the filename from the path
+    const filename = path.basename(filePath);
+    const mediaType = type === 'image' ? 'images' : 'videos';
+    const shotDir = getFolderPath(card);
+    const fullPath = path.join(shotDir, version, mediaType, filename);
+
+    // Delete the file
+    try {
+      await fs.unlink(fullPath);
+      console.log(`  Deleted ${type}: ${filename} from ${card.title} ${version}`);
+      res.json({ success: true, path: filePath });
+    } catch (err) {
+      if (err.code === 'ENOENT') {
+        return res.status(404).json({ error: 'File not found' });
+      }
+      throw err;
+    }
+  } catch (err) {
+    console.error('Error deleting media:', err);
+    res.status(500).json({ error: 'Failed to delete media' });
+  }
+});
+
+// PUT /api/shots/:id/notes - Update notes.md (at shot root)
+app.put('/api/shots/:id/notes', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { content } = req.body;
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    await fs.writeFile(path.join(shotDir, 'notes.md'), content);
+
+    card.updatedAt = new Date().toISOString();
+    await writeStoryboard(storyboard);
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error saving notes:', err);
+    res.status(500).json({ error: 'Failed to save notes' });
+  }
+});
+
+// DEPRECATED: Keep old prompts endpoint for backward compatibility during transition
 app.put('/api/shots/:id/prompts', async (req, res) => {
   try {
     const { id } = req.params;
@@ -1531,7 +2034,8 @@ app.put('/api/shots/:id/prompts', async (req, res) => {
     }
 
     const shotDir = getFolderPath(card);
-    await fs.writeFile(path.join(shotDir, 'prompts.md'), content);
+    // Save to notes.md instead (prompts.md is deprecated)
+    await fs.writeFile(path.join(shotDir, 'notes.md'), content);
 
     card.updatedAt = new Date().toISOString();
     await writeStoryboard(storyboard);
@@ -1735,7 +2239,7 @@ app.get('/api/shots/:id/thumbnail-candidates', async (req, res) => {
   }
 });
 
-// POST /api/shots/:id/upload/:type - Upload files (images or videos) to a shot
+// POST /api/shots/:id/upload/:type - Upload files (images or videos) to a shot's LATEST VERSION
 app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
   try {
     const { id, type } = req.params;
@@ -1752,7 +2256,19 @@ app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
     }
 
     const shotDir = getFolderPath(card);
-    const uploadDir = path.join(shotDir, type);
+    
+    // Get the latest version, or create v01 if none exists
+    let versions = await getVersionFolders(shotDir);
+    let latestVersion = versions.length > 0 ? versions[versions.length - 1] : null;
+    
+    if (!latestVersion) {
+      // Create v01 if no versions exist
+      latestVersion = 'v01';
+      await fs.mkdir(path.join(shotDir, latestVersion), { recursive: true });
+      console.log(`  Created ${latestVersion} for ${card.title} (first upload)`);
+    }
+    
+    const uploadDir = path.join(shotDir, latestVersion, type);
 
     // Ensure directory exists
     await fs.mkdir(uploadDir, { recursive: true });
@@ -1770,15 +2286,16 @@ app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
 
       const uploadedFiles = req.files.map(f => ({
         filename: f.filename,
-        path: `shots/${card.folderName}/${type}/${f.filename}`,
+        path: `shots/${card.folderName}/${latestVersion}/${type}/${f.filename}`,
         size: f.size
       }));
 
-      console.log(`  Uploaded ${uploadedFiles.length} ${type} to ${card.title}`);
+      console.log(`  Uploaded ${uploadedFiles.length} ${type} to ${card.title} (${latestVersion})`);
 
       res.json({
         success: true,
-        files: uploadedFiles
+        files: uploadedFiles,
+        version: latestVersion
       });
     });
   } catch (err) {

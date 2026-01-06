@@ -10,11 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
 <body>
-  <header class="detail-header">
-    <a href="storyboard.html" class="detail-header__back">
-      <span>&larr;</span>
-      <span>Back to Grid</span>
-    </a>
+  <!-- Header -->
+  <header class="detail-header detail-header--centered">
     <h1 class="detail-header__title" id="shot-title" title="Click to edit title">Loading...</h1>
     <input type="text" class="detail-header__title-input" id="shot-title-input" style="display: none;">
     <span class="detail-header__position" id="shot-position"></span>
@@ -23,82 +20,93 @@
     </div>
   </header>
 
-  <main class="detail-content">
-    <!-- Left Column: Media -->
-    <div class="detail-column">
-      <!-- Images Gallery -->
-      <section class="detail-section">
-        <h2 class="detail-section__title">Images</h2>
-        <div class="gallery" id="images-gallery">
-          <p class="gallery__empty">No images yet. Add images to the shots/[shot-name]/images/ folder.</p>
+  <main class="detail-main">
+    <!-- Left Navigation Arrow -->
+    <button class="nav-arrow nav-arrow--prev" id="prev-shot-btn" title="Previous shot">
+      <span>&larr;</span>
+    </button>
+
+    <!-- Center Content -->
+    <div class="detail-center">
+      <!-- Version Bar (same width as media) -->
+      <div class="version-bar version-bar--inline" id="version-bar">
+        <div class="version-bar__versions" id="version-buttons"></div>
+        <button class="version-btn version-btn--action" id="create-version-btn" title="Create new version">+ New</button>
+      </div>
+
+      <!-- Images Section -->
+      <section class="media-section" id="images-section">
+        <div class="media-section__buttons">
+          <button class="version-btn" id="save-image-prompt-btn" title="Save clipboard as image prompt">Save Image Prompt</button>
+          <button class="version-btn" id="preview-image-prompt-btn" title="Preview image prompt">Preview</button>
         </div>
-        <div class="thumbnail-section" id="thumbnail-section" style="display: none;">
-          <p class="thumbnail-section__label">Click an image to set it as the card thumbnail</p>
+        <div class="gallery gallery--padded" id="images-gallery">
+          <p class="gallery__empty">No images in this version</p>
         </div>
       </section>
 
-      <!-- Videos Gallery -->
-      <section class="detail-section">
-        <h2 class="detail-section__title">Videos</h2>
-        <div class="gallery" id="videos-gallery">
-          <p class="gallery__empty">No videos yet. Add videos to the shots/[shot-name]/videos/ folder.</p>
+      <!-- Videos Section -->
+      <section class="media-section" id="videos-section">
+        <div class="media-section__buttons">
+          <button class="version-btn" id="save-video-prompt-btn" title="Save clipboard as video prompt">Save Video Prompt</button>
+          <button class="version-btn" id="preview-video-prompt-btn" title="Preview video prompt">Preview</button>
+        </div>
+        <div class="gallery gallery--padded" id="videos-gallery">
+          <p class="gallery__empty">No videos in this version</p>
         </div>
       </section>
+
+      <!-- Back to Grid Link -->
+      <a href="storyboard.html" class="back-link" id="back-link">
+        <span>&larr;</span> Back to Grid
+      </a>
     </div>
 
-    <!-- Right Column: Content -->
-    <div class="detail-column">
-      <!-- Prompts Editor -->
-      <section class="detail-section">
-        <h2 class="detail-section__title">Prompts</h2>
-        <div class="reference-picker" id="reference-picker">
-          <button class="btn btn--secondary btn--small" id="insert-character-btn" title="Insert character reference">👤 Character</button>
-          <button class="btn btn--secondary btn--small" id="insert-location-btn" title="Insert location reference">🏰 Location</button>
-          <button class="btn btn--secondary btn--small" id="insert-object-btn" title="Insert object reference">📦 Object</button>
-          <button class="btn btn--secondary btn--small" id="expand-refs-btn" title="Copy prompt with all references expanded">📋 Expand & Copy</button>
-        </div>
-        <textarea class="editor" id="prompts-editor" placeholder="Loading prompts..."></textarea>
-        <div class="editor-actions">
-          <span class="save-indicator" id="prompts-indicator"></span>
-          <button class="btn btn--secondary btn--small" id="save-prompts-btn">Save Prompts</button>
-        </div>
-      </section>
-
-      <!-- Notes Editor -->
-      <section class="detail-section">
-        <h2 class="detail-section__title">Notes</h2>
-        <textarea class="editor" id="notes-editor" placeholder="Loading notes..."></textarea>
-        <div class="editor-actions">
-          <span class="save-indicator" id="notes-indicator"></span>
-          <button class="btn btn--secondary btn--small" id="save-notes-btn">Save Notes</button>
-        </div>
-      </section>
-
-      <!-- Folder Info -->
-      <section class="detail-section">
-        <h2 class="detail-section__title">Folder Location</h2>
-        <p id="folder-path" style="font-family: monospace; font-size: 0.875rem; color: var(--text-muted); word-break: break-all;"></p>
-        <button class="btn btn--secondary btn--small" id="open-folder-btn" style="margin-top: 0.5rem;">Open in Explorer</button>
-      </section>
-    </div>
+    <!-- Right Navigation Arrow -->
+    <button class="nav-arrow nav-arrow--next" id="next-shot-btn" title="Next shot">
+      <span>&rarr;</span>
+    </button>
   </main>
 
-  <!-- Image Lightbox -->
-  <div id="lightbox" class="modal">
-    <div class="modal__content" style="max-width: 90vw; max-height: 90vh; padding: 0; background: transparent; border: none;">
-      <img id="lightbox-image" style="max-width: 100%; max-height: 90vh; object-fit: contain;">
+  <!-- Delete Confirmation Modal -->
+  <div id="delete-modal" class="modal">
+    <div class="modal__backdrop"></div>
+    <div class="lightbox__container lightbox__container--text">
+      <div class="lightbox__text-content">
+        <h2>Delete <span id="delete-type">Item</span>?</h2>
+        <p id="delete-message">Are you sure you want to delete this item?</p>
+        <div class="modal__actions">
+          <button class="btn btn--secondary" id="cancel-delete-btn">Cancel</button>
+          <button class="btn btn--danger" id="confirm-delete-btn">Delete</button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- Reference Picker Modal -->
-  <div id="ref-picker-modal" class="modal">
-    <div class="modal__content">
-      <h2 id="ref-picker-title">Select Reference</h2>
-      <div id="ref-picker-list" class="ref-picker-list">
-        <!-- Items will be rendered here -->
-      </div>
-      <div class="modal__actions">
-        <button type="button" class="btn btn--secondary" id="close-ref-picker-btn">Cancel</button>
+  <!-- Image Lightbox -->
+  <div id="lightbox" class="modal">
+    <div class="modal__backdrop"></div>
+    <div class="lightbox__container lightbox__container--image">
+      <img id="lightbox-image" class="lightbox__media">
+    </div>
+  </div>
+
+  <!-- Video Lightbox -->
+  <div id="video-lightbox" class="modal">
+    <div class="modal__backdrop"></div>
+    <div class="lightbox__container lightbox__container--video">
+      <video id="lightbox-video" class="lightbox__media" controls autoplay></video>
+    </div>
+  </div>
+
+  <!-- Markdown Viewer Lightbox -->
+  <div id="markdown-lightbox" class="modal">
+    <div class="modal__backdrop"></div>
+    <div class="lightbox__container lightbox__container--text">
+      <div class="lightbox__text-content">
+        <h2 id="markdown-lightbox-title">Prompt</h2>
+        <div id="markdown-content" class="markdown-content"></div>
+        <button class="btn btn--secondary" id="close-markdown-lightbox">Close</button>
       </div>
     </div>
   </div>

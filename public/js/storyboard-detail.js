@@ -1,15 +1,16 @@
 /**
  * Detail Page Logic for Castlevania Storyboard
+ * Version-aware implementation with navigation and delete
  */
 
 // State
 let shotData = null;
 let storyboardData = null;
 let shotId = null;
-let shareToken = null; // null = admin mode, string = read-only share mode
-let refPickerType = null; // 'character', 'location', or 'object'
+let shareToken = null;
+let currentVersion = null;
+let deleteTarget = null; // {type: 'image'|'video'|'version', path?, version?}
 
-// Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
 
 // DOM Elements
@@ -18,42 +19,44 @@ const shotPosition = document.getElementById('shot-position');
 const shotStatus = document.getElementById('shot-status');
 const imagesGallery = document.getElementById('images-gallery');
 const videosGallery = document.getElementById('videos-gallery');
-const thumbnailSection = document.getElementById('thumbnail-section');
-const promptsEditor = document.getElementById('prompts-editor');
-const notesEditor = document.getElementById('notes-editor');
-const savePromptsBtn = document.getElementById('save-prompts-btn');
-const saveNotesBtn = document.getElementById('save-notes-btn');
-const promptsIndicator = document.getElementById('prompts-indicator');
-const notesIndicator = document.getElementById('notes-indicator');
-const folderPath = document.getElementById('folder-path');
-const openFolderBtn = document.getElementById('open-folder-btn');
 const lightbox = document.getElementById('lightbox');
 const lightboxImage = document.getElementById('lightbox-image');
 const shotTitleInput = document.getElementById('shot-title-input');
+const versionButtons = document.getElementById('version-buttons');
+const createVersionBtn = document.getElementById('create-version-btn');
+const prevShotBtn = document.getElementById('prev-shot-btn');
+const nextShotBtn = document.getElementById('next-shot-btn');
+const backLink = document.getElementById('back-link');
 
-// Debounce timer for auto-save
-let promptsSaveTimer = null;
-let notesSaveTimer = null;
+// Prompt buttons
+const saveImagePromptBtn = document.getElementById('save-image-prompt-btn');
+const previewImagePromptBtn = document.getElementById('preview-image-prompt-btn');
+const saveVideoPromptBtn = document.getElementById('save-video-prompt-btn');
+const previewVideoPromptBtn = document.getElementById('preview-video-prompt-btn');
 
-/**
- * Get asset path with share prefix if in share mode
- * Converts "shots/xxx/images/file.png" to "/share/token/shots/xxx/images/file.png" or "/shots/xxx/images/file.png"
- */
+// Lightboxes
+const videoLightbox = document.getElementById('video-lightbox');
+const lightboxVideo = document.getElementById('lightbox-video');
+const markdownLightbox = document.getElementById('markdown-lightbox');
+const markdownLightboxTitle = document.getElementById('markdown-lightbox-title');
+const markdownContent = document.getElementById('markdown-content');
+
+// Delete modal
+const deleteModal = document.getElementById('delete-modal');
+const deleteType = document.getElementById('delete-type');
+const deleteMessage = document.getElementById('delete-message');
+const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
+const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
+
 function getAssetPath(relativePath) {
-  if (shareToken) {
-    return `/share/${shareToken}/${relativePath}`;
-  }
+  if (shareToken) return `/share/${shareToken}/${relativePath}`;
   return `/${relativePath}`;
 }
 
-/**
- * Initialize the detail page
- */
 async function init() {
   Toast.init();
   Loading.init();
 
-  // Get shot ID and share token from URL
   const params = new URLSearchParams(window.location.search);
   shotId = params.get('shot');
   shareToken = params.get('share');
@@ -68,32 +71,26 @@ async function init() {
     Loading.show();
 
     if (shareToken) {
-      // Read-only share mode
       document.body.classList.add('read-only-mode');
       addReadOnlyBanner();
-
-      // Load shot data using share API
       shotData = await API.getSharedShot(shareToken, shotId);
       storyboardData = await API.getSharedStoryboard(shareToken);
-
-      // Update back link to include share token
-      const backLink = document.querySelector('.detail-header__back');
-      if (backLink) {
-        backLink.href = `/share/${shareToken}`;
-      }
+      backLink.href = `/share/${shareToken}`;
     } else {
-      // Admin mode - load both shot details and storyboard data
       [shotData, storyboardData] = await Promise.all([
         API.getShot(shotId),
         API.getStoryboard()
       ]);
     }
 
+    if (shotData.versions && shotData.versions.length > 0) {
+      currentVersion = shotData.versions[shotData.versions.length - 1].version;
+    }
+
     renderHeader();
-    renderImages();
-    renderVideos();
-    renderEditors();
-    renderFolderInfo();
+    renderVersionSelector();
+    renderCurrentVersion();
+    setupNavigation();
     bindEvents();
   } catch (err) {
     console.error('Failed to load shot:', err);
@@ -105,9 +102,6 @@ async function init() {
   }
 }
 
-/**
- * Add read-only banner for share views
- */
 function addReadOnlyBanner() {
   const banner = document.createElement('div');
   banner.className = 'read-only-banner';
@@ -115,141 +109,187 @@ function addReadOnlyBanner() {
   document.body.insertBefore(banner, document.body.firstChild);
 }
 
-/**
- * Render header with title, position, and status
- */
 function renderHeader() {
   shotTitle.textContent = shotData.title;
   shotPosition.textContent = `Position ${shotData.gridPosition}`;
-
   updateStatusDisplay();
 }
 
-/**
- * Update status badge display
- */
 function updateStatusDisplay() {
   const statusLabel = shotData.status.replace('-', ' ');
   shotStatus.textContent = statusLabel;
   shotStatus.className = `card__status card__status--${shotData.status}`;
 }
 
-/**
- * Render images gallery
- */
-function renderImages() {
-  if (!shotData.images || shotData.images.length === 0) {
-    imagesGallery.innerHTML = `
-      <p class="gallery__empty">No images yet. Add images to the shots/${shotId}/images/ folder.</p>
-    `;
-    thumbnailSection.style.display = 'none';
+function setupNavigation() {
+  const cards = [...storyboardData.cards].sort((a, b) => a.gridPosition - b.gridPosition);
+  const currentIndex = cards.findIndex(c => c.id === shotId);
+  
+  const prevCard = currentIndex > 0 ? cards[currentIndex - 1] : null;
+  const nextCard = currentIndex < cards.length - 1 ? cards[currentIndex + 1] : null;
+
+  prevShotBtn.disabled = !prevCard;
+  nextShotBtn.disabled = !nextCard;
+  
+  prevShotBtn.dataset.shotId = prevCard?.id || '';
+  nextShotBtn.dataset.shotId = nextCard?.id || '';
+}
+
+function navigateToShot(id) {
+  if (!id) return;
+  const url = shareToken 
+    ? `storyboard-detail.html?shot=${encodeURIComponent(id)}&share=${shareToken}`
+    : `storyboard-detail.html?shot=${encodeURIComponent(id)}`;
+  window.location.href = url;
+}
+
+function renderVersionSelector() {
+  if (!shotData.versions || shotData.versions.length === 0) {
+    versionButtons.innerHTML = '<span class="version-bar__empty">No versions yet</span>';
     return;
   }
 
-  thumbnailSection.style.display = 'block';
+  const sortedVersions = [...shotData.versions].reverse();
 
-  imagesGallery.innerHTML = shotData.images.map(imgPath => {
+  versionButtons.innerHTML = sortedVersions.map(v => {
+    const versionNum = v.version.slice(1);
+    const isActive = v.version === currentVersion;
+    const hasContent = v.images.length > 0 || v.videos.length > 0 || v.hasImagePrompt || v.hasVideoPrompt;
+    return `
+      <button class="version-btn ${isActive ? 'version-btn--active' : ''} ${hasContent ? 'version-btn--has-content' : ''}" 
+              data-version="${v.version}"
+              title="Click to select • Ctrl+Click to delete">
+        ${versionNum}
+      </button>
+    `;
+  }).join('');
+}
+
+function renderCurrentVersion() {
+  const versionData = getCurrentVersionData();
+  
+  if (!versionData) {
+    imagesGallery.innerHTML = '<p class="gallery__empty">No images</p>';
+    videosGallery.innerHTML = '<p class="gallery__empty">No videos</p>';
+    updatePromptButtonStates(null);
+    return;
+  }
+
+  renderImages(versionData);
+  renderVideos(versionData);
+  updatePromptButtonStates(versionData);
+}
+
+function getCurrentVersionData() {
+  if (!shotData.versions || !currentVersion) return null;
+  return shotData.versions.find(v => v.version === currentVersion);
+}
+
+function renderImages(versionData) {
+  if (!versionData.images || versionData.images.length === 0) {
+    imagesGallery.innerHTML = `<p class="gallery__empty">No images in ${currentVersion}</p>`;
+    return;
+  }
+
+  imagesGallery.innerHTML = versionData.images.map(imgPath => {
     const isSelected = shotData.thumbnailPath === imgPath;
     return `
-      <div class="gallery__item ${isSelected ? 'selected' : ''}" data-path="${imgPath}" data-type="image">
+      <div class="gallery__item ${isSelected ? 'selected' : ''}" 
+           data-path="${imgPath}" 
+           data-type="image"
+           title="Click to view • Ctrl+Click to set as thumbnail">
         <img src="${getAssetPath(imgPath)}" alt="Shot image" loading="lazy">
+        ${isSelected ? '<span class="gallery__item-badge">Thumbnail</span>' : ''}
+        <button class="gallery__item-delete" data-path="${imgPath}" data-media="image" title="Delete image">🗑</button>
       </div>
     `;
   }).join('');
 }
 
-/**
- * Render videos gallery
- */
-function renderVideos() {
-  if (!shotData.videos || shotData.videos.length === 0) {
-    videosGallery.innerHTML = `
-      <p class="gallery__empty">No videos yet. Add videos to the shots/${shotId}/videos/ folder.</p>
-    `;
+function renderVideos(versionData) {
+  if (!versionData.videos || versionData.videos.length === 0) {
+    videosGallery.innerHTML = `<p class="gallery__empty">No videos in ${currentVersion}</p>`;
     return;
   }
 
-  videosGallery.innerHTML = shotData.videos.map(vidPath => `
-    <div class="gallery__item" data-path="${vidPath}" data-type="video">
+  videosGallery.innerHTML = versionData.videos.map(vidPath => `
+    <div class="gallery__item" data-path="${vidPath}" data-type="video" title="Click to play">
       <video src="${getAssetPath(vidPath)}" preload="metadata"></video>
+      <div class="gallery__item-overlay">▶</div>
+      <button class="gallery__item-delete" data-path="${vidPath}" data-media="video" title="Delete video">🗑</button>
     </div>
   `).join('');
 }
 
-/**
- * Render prompts and notes editors
- */
-function renderEditors() {
-  promptsEditor.value = shotData.prompts || '';
-  notesEditor.value = shotData.notes || '';
+function updatePromptButtonStates(versionData) {
+  if (!versionData) {
+    previewImagePromptBtn.classList.remove('version-btn--has-content');
+    previewVideoPromptBtn.classList.remove('version-btn--has-content');
+    previewImagePromptBtn.disabled = true;
+    previewVideoPromptBtn.disabled = true;
+    return;
+  }
+
+  previewImagePromptBtn.disabled = !versionData.hasImagePrompt;
+  previewVideoPromptBtn.disabled = !versionData.hasVideoPrompt;
+  
+  previewImagePromptBtn.classList.toggle('version-btn--has-content', versionData.hasImagePrompt);
+  previewVideoPromptBtn.classList.toggle('version-btn--has-content', versionData.hasVideoPrompt);
 }
 
-/**
- * Render folder info
- */
-function renderFolderInfo() {
-  folderPath.textContent = `shots/${shotData.folderName}`;
+// Delete functions
+function openDeleteModal(type, message, target) {
+  deleteType.textContent = type;
+  deleteMessage.textContent = message;
+  deleteTarget = target;
+  deleteModal.classList.add('active');
 }
 
-/**
- * Save prompts
- */
-async function savePrompts() {
-  promptsIndicator.textContent = 'Saving...';
-  promptsIndicator.className = 'save-indicator save-indicator--saving';
+function closeDeleteModal() {
+  deleteModal.classList.remove('active');
+  deleteTarget = null;
+}
 
+async function confirmDelete() {
+  if (!deleteTarget) return;
+  
   try {
-    await API.savePrompts(shotId, promptsEditor.value);
-    promptsIndicator.textContent = 'Saved';
-    promptsIndicator.className = 'save-indicator save-indicator--saved';
-
-    setTimeout(() => {
-      promptsIndicator.textContent = '';
-    }, 2000);
+    Loading.show();
+    
+    if (deleteTarget.type === 'version') {
+      await API.deleteVersion(shotId, deleteTarget.version);
+      shotData = await API.getShot(shotId);
+      
+      // Select another version if current was deleted
+      if (currentVersion === deleteTarget.version) {
+        currentVersion = shotData.versions.length > 0 
+          ? shotData.versions[shotData.versions.length - 1].version 
+          : null;
+      }
+      
+      renderVersionSelector();
+      renderCurrentVersion();
+      Toast.success(`${deleteTarget.version} deleted`);
+    } else if (deleteTarget.type === 'image' || deleteTarget.type === 'video') {
+      await API.deleteMedia(shotId, currentVersion, deleteTarget.type, deleteTarget.path);
+      shotData = await API.getShot(shotId);
+      renderCurrentVersion();
+      Toast.success(`${deleteTarget.type === 'image' ? 'Image' : 'Video'} deleted`);
+    }
   } catch (err) {
-    console.error('Failed to save prompts:', err);
-    Toast.error('Failed to save prompts');
-    promptsIndicator.textContent = 'Error';
-    promptsIndicator.className = 'save-indicator';
+    console.error('Delete failed:', err);
+    Toast.error('Delete failed');
+  } finally {
+    Loading.hide();
+    closeDeleteModal();
   }
 }
 
-/**
- * Save notes
- */
-async function saveNotes() {
-  notesIndicator.textContent = 'Saving...';
-  notesIndicator.className = 'save-indicator save-indicator--saving';
-
-  try {
-    await API.saveNotes(shotId, notesEditor.value);
-    notesIndicator.textContent = 'Saved';
-    notesIndicator.className = 'save-indicator save-indicator--saved';
-
-    setTimeout(() => {
-      notesIndicator.textContent = '';
-    }, 2000);
-  } catch (err) {
-    console.error('Failed to save notes:', err);
-    Toast.error('Failed to save notes');
-    notesIndicator.textContent = 'Error';
-    notesIndicator.className = 'save-indicator';
-  }
-}
-
-/**
- * Set thumbnail for the shot
- */
 async function setThumbnail(imagePath) {
   try {
     await API.setThumbnail(shotId, imagePath);
     shotData.thumbnailPath = imagePath;
-
-    // Update UI
-    document.querySelectorAll('.gallery__item[data-type="image"]').forEach(item => {
-      item.classList.toggle('selected', item.dataset.path === imagePath);
-    });
-
+    renderCurrentVersion();
     Toast.success('Thumbnail updated');
   } catch (err) {
     console.error('Failed to set thumbnail:', err);
@@ -257,15 +297,11 @@ async function setThumbnail(imagePath) {
   }
 }
 
-/**
- * Cycle status
- */
 async function cycleStatus() {
   const currentIndex = STATUS_CYCLE.indexOf(shotData.status);
   const nextIndex = (currentIndex + 1) % STATUS_CYCLE.length;
   shotData.status = STATUS_CYCLE[nextIndex];
 
-  // Update in storyboard data
   const card = storyboardData.cards.find(c => c.id === shotId);
   if (card) {
     card.status = shotData.status;
@@ -282,9 +318,6 @@ async function cycleStatus() {
   }
 }
 
-/**
- * Start editing the title
- */
 function startTitleEdit() {
   shotTitle.style.display = 'none';
   shotTitleInput.style.display = 'block';
@@ -293,49 +326,31 @@ function startTitleEdit() {
   shotTitleInput.select();
 }
 
-/**
- * Save the title edit
- */
 async function saveTitleEdit() {
   const newTitle = shotTitleInput.value.trim();
 
-  if (!newTitle) {
-    // Revert if empty
+  if (!newTitle || newTitle === shotData.title) {
     shotTitleInput.style.display = 'none';
     shotTitle.style.display = 'block';
     return;
   }
 
-  if (newTitle === shotData.title) {
-    // No change
-    shotTitleInput.style.display = 'none';
-    shotTitle.style.display = 'block';
-    return;
-  }
-
-  // Update UI
   shotTitle.textContent = newTitle;
   shotTitleInput.style.display = 'none';
   shotTitle.style.display = 'block';
 
-  // Save to server (also updates markdown files and renames folder)
   try {
     const response = await API.updateTitle(shotId, newTitle);
-
-    // Update local data with new folderName from server
     shotData.title = newTitle;
     if (response.folderName) {
       shotData.folderName = response.folderName;
-      renderFolderInfo(); // Update the displayed folder path
     }
 
     const card = storyboardData.cards.find(c => c.id === shotId);
     if (card) {
       card.title = newTitle;
       card.updatedAt = new Date().toISOString();
-      if (response.folderName) {
-        card.folderName = response.folderName;
-      }
+      if (response.folderName) card.folderName = response.folderName;
     }
 
     Toast.success('Title updated');
@@ -345,35 +360,134 @@ async function saveTitleEdit() {
   }
 }
 
-/**
- * Cancel title edit
- */
 function cancelTitleEdit() {
   shotTitleInput.style.display = 'none';
   shotTitle.style.display = 'block';
 }
 
-/**
- * Open lightbox for image
- */
+// Lightbox functions
 function openLightbox(imagePath) {
   lightboxImage.src = getAssetPath(imagePath);
   lightbox.classList.add('active');
 }
 
-/**
- * Close lightbox
- */
 function closeLightbox() {
   lightbox.classList.remove('active');
   lightboxImage.src = '';
 }
 
-/**
- * Setup drag and drop for a gallery
- */
-function setupDragDrop(gallery, type) {
-  // Prevent default drag behaviors on the whole document
+function openVideoLightbox(videoPath) {
+  lightboxVideo.src = getAssetPath(videoPath);
+  videoLightbox.classList.add('active');
+}
+
+function closeVideoLightbox() {
+  videoLightbox.classList.remove('active');
+  lightboxVideo.pause();
+  lightboxVideo.src = '';
+}
+
+function openMarkdownLightbox(content, title) {
+  markdownLightboxTitle.textContent = title;
+  markdownContent.innerHTML = renderMarkdown(content);
+  markdownLightbox.classList.add('active');
+}
+
+function closeMarkdownLightbox() {
+  markdownLightbox.classList.remove('active');
+}
+
+function renderMarkdown(md) {
+  if (!md) return '';
+  md = md.replace(/^---[\s\S]*?---\n*/m, '');
+  md = md.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  md = md.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  md = md.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  md = md.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+  md = md.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  md = md.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  md = md.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
+  md = md.replace(/`(.+?)`/g, '<code>$1</code>');
+  md = md.split('\n\n').map(p => {
+    if (p.startsWith('<h') || p.startsWith('<pre>')) return p;
+    return `<p>${p.replace(/\n/g, '<br>')}</p>`;
+  }).join('\n');
+  return md;
+}
+
+function selectVersion(version) {
+  currentVersion = version;
+  renderVersionSelector();
+  renderCurrentVersion();
+}
+
+async function createNewVersion() {
+  try {
+    Loading.show();
+    const result = await API.createVersion(shotId);
+    shotData = await API.getShot(shotId);
+    currentVersion = result.version;
+    renderVersionSelector();
+    renderCurrentVersion();
+    Toast.success(`Created ${result.version}`);
+  } catch (err) {
+    console.error('Failed to create version:', err);
+    Toast.error('Failed to create version');
+  } finally {
+    Loading.hide();
+  }
+}
+
+async function savePromptFromClipboard(type) {
+  if (!currentVersion) {
+    Toast.error('Please select or create a version first');
+    return;
+  }
+
+  try {
+    const clipboardText = await navigator.clipboard.readText();
+    if (!clipboardText || !clipboardText.trim()) {
+      Toast.error('Clipboard is empty');
+      return;
+    }
+
+    Loading.show();
+    await API.saveVersionPrompt(shotId, currentVersion, type, clipboardText);
+    shotData = await API.getShot(shotId);
+    renderCurrentVersion();
+    Toast.success(`${type === 'image' ? 'Image' : 'Video'} prompt saved`);
+  } catch (err) {
+    console.error('Failed to save prompt:', err);
+    if (err.name === 'NotAllowedError') {
+      Toast.error('Clipboard access denied');
+    } else {
+      Toast.error('Failed to save prompt');
+    }
+  } finally {
+    Loading.hide();
+  }
+}
+
+async function previewPrompt(type) {
+  if (!currentVersion) return;
+  try {
+    Loading.show();
+    const result = await API.getVersionPrompt(shotId, currentVersion, type);
+    if (result && result.content) {
+      const title = `${type === 'image' ? 'Image' : 'Video'} Prompt (${currentVersion})`;
+      openMarkdownLightbox(result.content, title);
+    } else {
+      Toast.error('No prompt found');
+    }
+  } catch (err) {
+    console.error('Failed to get prompt:', err);
+    Toast.error('Failed to load prompt');
+  } finally {
+    Loading.hide();
+  }
+}
+
+function setupDragDrop(gallery, mediaType) {
   ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
     gallery.addEventListener(eventName, (e) => {
       e.preventDefault();
@@ -381,27 +495,19 @@ function setupDragDrop(gallery, type) {
     });
   });
 
-  // Highlight drop zone
   ['dragenter', 'dragover'].forEach(eventName => {
-    gallery.addEventListener(eventName, () => {
-      gallery.classList.add('gallery--dragover');
-    });
+    gallery.addEventListener(eventName, () => gallery.classList.add('gallery--dragover'));
   });
 
   ['dragleave', 'drop'].forEach(eventName => {
-    gallery.addEventListener(eventName, () => {
-      gallery.classList.remove('gallery--dragover');
-    });
+    gallery.addEventListener(eventName, () => gallery.classList.remove('gallery--dragover'));
   });
 
-  // Handle drop
   gallery.addEventListener('drop', async (e) => {
     const files = [...e.dataTransfer.files];
+    if (files.length === 0 || !currentVersion) return;
 
-    if (files.length === 0) return;
-
-    // Filter by type
-    const validExtensions = type === 'images'
+    const validExtensions = mediaType === 'images'
       ? ['.png', '.jpg', '.jpeg', '.webp', '.gif']
       : ['.mp4', '.webm', '.mov'];
 
@@ -411,41 +517,27 @@ function setupDragDrop(gallery, type) {
     });
 
     if (validFiles.length === 0) {
-      Toast.error(`No valid ${type} files found`);
+      Toast.error(`No valid ${mediaType} files found`);
       return;
     }
 
-    if (validFiles.length !== files.length) {
-      Toast.show(`Skipped ${files.length - validFiles.length} invalid files`, 'info');
-    }
-
-    await uploadFiles(validFiles, type);
+    await uploadVersionFiles(validFiles, mediaType);
   });
 }
 
-/**
- * Upload files and refresh gallery
- */
-async function uploadFiles(files, type) {
+async function uploadVersionFiles(files, mediaType) {
+  if (!currentVersion) {
+    Toast.error('Please select or create a version first');
+    return;
+  }
+
   try {
     Loading.show();
-    Toast.show(`Uploading ${files.length} ${type}...`, 'info');
-
-    const result = await API.uploadFiles(shotId, type, files);
-
-    // Refresh shot data to get new file list
+    Toast.show(`Uploading ${files.length} ${mediaType}...`, 'info');
+    await API.uploadVersionFiles(shotId, currentVersion, mediaType, files);
     shotData = await API.getShot(shotId);
-
-    // Re-render the appropriate gallery
-    if (type === 'images') {
-      renderImages();
-      rebindImageEvents();
-    } else {
-      renderVideos();
-      rebindVideoEvents();
-    }
-
-    Toast.success(`Uploaded ${result.files.length} ${type}`);
+    renderCurrentVersion();
+    Toast.success(`Uploaded ${files.length} ${mediaType}`);
   } catch (err) {
     console.error('Upload failed:', err);
     Toast.error(err.message || 'Upload failed');
@@ -454,425 +546,164 @@ async function uploadFiles(files, type) {
   }
 }
 
-/**
- * Rebind image gallery events after re-render
- */
-function rebindImageEvents() {
-  let clickTimer = null;
-  let preventSingleClick = false;
+function bindEvents() {
+  if (shareToken) {
+    bindReadOnlyEvents();
+    return;
+  }
 
+  setupDragDrop(imagesGallery, 'images');
+  setupDragDrop(videosGallery, 'videos');
+
+  shotStatus.addEventListener('click', cycleStatus);
+
+  shotTitle.addEventListener('click', startTitleEdit);
+  shotTitleInput.addEventListener('blur', saveTitleEdit);
+  shotTitleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveTitleEdit();
+    else if (e.key === 'Escape') cancelTitleEdit();
+  });
+
+  // Navigation
+  prevShotBtn.addEventListener('click', () => navigateToShot(prevShotBtn.dataset.shotId));
+  nextShotBtn.addEventListener('click', () => navigateToShot(nextShotBtn.dataset.shotId));
+
+  // Version selection and deletion (Ctrl+Click to delete)
+  versionButtons.addEventListener('click', (e) => {
+    const btn = e.target.closest('.version-btn');
+    if (!btn || !btn.dataset.version) return;
+    
+    if (e.ctrlKey) {
+      // Ctrl+Click to delete
+      const version = btn.dataset.version;
+      openDeleteModal('Version', `Are you sure you want to delete ${version}? This will remove all images, videos, and prompts in this version.`, {
+        type: 'version',
+        version
+      });
+    } else {
+      // Normal click to select
+      selectVersion(btn.dataset.version);
+    }
+  });
+
+  createVersionBtn.addEventListener('click', createNewVersion);
+
+  // Prompt buttons
+  saveImagePromptBtn.addEventListener('click', () => savePromptFromClipboard('image'));
+  saveVideoPromptBtn.addEventListener('click', () => savePromptFromClipboard('video'));
+  previewImagePromptBtn.addEventListener('click', () => previewPrompt('image'));
+  previewVideoPromptBtn.addEventListener('click', () => previewPrompt('video'));
+
+  // Image gallery (Ctrl+Click to set thumbnail)
   imagesGallery.addEventListener('click', (e) => {
-    const item = e.target.closest('.gallery__item');
-    if (!item) return;
-
-    const path = item.dataset.path;
-
-    if (e.ctrlKey || e.metaKey) {
-      setThumbnail(path);
+    // Check for delete button
+    const deleteBtn = e.target.closest('.gallery__item-delete');
+    if (deleteBtn) {
+      e.stopPropagation();
+      openDeleteModal('Image', 'Are you sure you want to delete this image?', {
+        type: 'image',
+        path: deleteBtn.dataset.path
+      });
       return;
     }
-
-    if (preventSingleClick) {
-      preventSingleClick = false;
-      return;
-    }
-
-    clickTimer = setTimeout(() => {
-      openLightbox(path);
-    }, 250);
-  });
-
-  imagesGallery.addEventListener('dblclick', (e) => {
+    
     const item = e.target.closest('.gallery__item');
     if (!item) return;
-
-    if (clickTimer) {
-      clearTimeout(clickTimer);
-      clickTimer = null;
+    
+    if (e.ctrlKey) {
+      // Ctrl+Click to set as thumbnail
+      e.preventDefault();
+      setThumbnail(item.dataset.path);
+    } else {
+      // Normal click opens lightbox
+      openLightbox(item.dataset.path);
     }
-    preventSingleClick = true;
-
-    setThumbnail(item.dataset.path);
   });
-}
 
-/**
- * Rebind video gallery events after re-render
- */
-function rebindVideoEvents() {
+  // Video gallery
   videosGallery.addEventListener('click', (e) => {
+    // Check for delete button
+    const deleteBtn = e.target.closest('.gallery__item-delete');
+    if (deleteBtn) {
+      e.stopPropagation();
+      openDeleteModal('Video', 'Are you sure you want to delete this video?', {
+        type: 'video',
+        path: deleteBtn.dataset.path
+      });
+      return;
+    }
+    
     const item = e.target.closest('.gallery__item');
     if (!item) return;
+    openVideoLightbox(item.dataset.path);
+  });
 
-    const video = item.querySelector('video');
-    if (video) {
-      if (video.paused) {
-        video.play();
-      } else {
-        video.pause();
-      }
+  // Delete modal
+  cancelDeleteBtn.addEventListener('click', closeDeleteModal);
+  confirmDeleteBtn.addEventListener('click', confirmDelete);
+  deleteModal.querySelector('.modal__backdrop')?.addEventListener('click', closeDeleteModal);
+
+  // Lightboxes
+  lightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeLightbox);
+  videoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeVideoLightbox);
+  markdownLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMarkdownLightbox);
+  document.getElementById('close-markdown-lightbox')?.addEventListener('click', closeMarkdownLightbox);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeLightbox();
+      closeVideoLightbox();
+      closeMarkdownLightbox();
+      closeDeleteModal();
+    }
+    // Arrow navigation
+    if (e.key === 'ArrowLeft' && !e.target.matches('input, textarea')) {
+      navigateToShot(prevShotBtn.dataset.shotId);
+    }
+    if (e.key === 'ArrowRight' && !e.target.matches('input, textarea')) {
+      navigateToShot(nextShotBtn.dataset.shotId);
     }
   });
 }
 
-/**
- * Bind read-only events for share mode (view-only interactions)
- */
 function bindReadOnlyEvents() {
-  // Image gallery clicks - just open lightbox
+  createVersionBtn.style.display = 'none';
+  document.getElementById('images-section').querySelector('.media-section__buttons').style.display = 'none';
+  document.getElementById('videos-section').querySelector('.media-section__buttons').style.display = 'none';
+
+  prevShotBtn.addEventListener('click', () => navigateToShot(prevShotBtn.dataset.shotId));
+  nextShotBtn.addEventListener('click', () => navigateToShot(nextShotBtn.dataset.shotId));
+
+  versionButtons.addEventListener('click', (e) => {
+    const btn = e.target.closest('.version-btn');
+    if (btn && btn.dataset.version) selectVersion(btn.dataset.version);
+  });
+
   imagesGallery.addEventListener('click', (e) => {
     const item = e.target.closest('.gallery__item');
     if (!item) return;
     openLightbox(item.dataset.path);
   });
 
-  // Video gallery clicks - play video
   videosGallery.addEventListener('click', (e) => {
     const item = e.target.closest('.gallery__item');
     if (!item) return;
-
-    const video = item.querySelector('video');
-    if (video) {
-      if (video.paused) {
-        video.play();
-      } else {
-        video.pause();
-      }
-    }
+    openVideoLightbox(item.dataset.path);
   });
 
-  // Lightbox close
-  lightbox.addEventListener('click', (e) => {
-    if (e.target === lightbox) {
-      closeLightbox();
-    }
-  });
+  lightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeLightbox);
+  videoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeVideoLightbox);
+  markdownLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMarkdownLightbox);
 
-  // Escape to close lightbox
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeLightbox();
+      closeVideoLightbox();
+      closeMarkdownLightbox();
     }
+    if (e.key === 'ArrowLeft') navigateToShot(prevShotBtn.dataset.shotId);
+    if (e.key === 'ArrowRight') navigateToShot(nextShotBtn.dataset.shotId);
   });
 }
 
-// ============ REFERENCE PICKER ============
-
-/**
- * Open reference picker modal
- */
-async function openRefPicker(type) {
-  refPickerType = type;
-  const modal = document.getElementById('ref-picker-modal');
-  const title = document.getElementById('ref-picker-title');
-  const list = document.getElementById('ref-picker-list');
-
-  const titles = { character: 'Select Character', location: 'Select Location', object: 'Select Object' };
-  const icons = { character: '👤', location: '🏰', object: '📦' };
-  title.textContent = titles[type] || 'Select Reference';
-
-  try {
-    let data;
-    if (type === 'character') {
-      data = await API.getCharacters();
-    } else if (type === 'location') {
-      data = await API.getLocations();
-    } else if (type === 'object') {
-      data = await API.getObjects();
-    }
-
-    if (!data.items || data.items.length === 0) {
-      list.innerHTML = `<p class="ref-picker-empty">No ${type}s found. Create some first!</p>`;
-    } else {
-      const icon = icons[type] || '📦';
-      list.innerHTML = data.items.map(item => `
-        <div class="ref-picker-item" data-id="${item.id}" data-name="${item.name}">
-          ${item.thumbnailPath 
-            ? `<img class="ref-picker-item__thumb" src="/${item.thumbnailPath}" alt="${item.name}">`
-            : `<div class="ref-picker-item__icon">${icon}</div>`
-          }
-          <span class="ref-picker-item__name">${item.name}</span>
-        </div>
-      `).join('');
-    }
-
-    modal.classList.add('active');
-  } catch (err) {
-    console.error('Failed to load references:', err);
-    Toast.error('Failed to load references');
-  }
-}
-
-/**
- * Close reference picker modal
- */
-function closeRefPicker() {
-  const modal = document.getElementById('ref-picker-modal');
-  modal.classList.remove('active');
-  refPickerType = null;
-}
-
-/**
- * Insert reference token at cursor position in prompts editor
- */
-function insertReference(name) {
-  const token = `{{${refPickerType}:${name}}}`;
-  const textarea = promptsEditor;
-  const start = textarea.selectionStart;
-  const end = textarea.selectionEnd;
-  const text = textarea.value;
-
-  textarea.value = text.substring(0, start) + token + text.substring(end);
-  textarea.selectionStart = textarea.selectionEnd = start + token.length;
-  textarea.focus();
-
-  closeRefPicker();
-  Toast.success(`Inserted ${refPickerType} reference: ${name}`);
-}
-
-/**
- * Expand all references in prompts and copy to clipboard
- */
-async function expandAndCopy() {
-  const text = promptsEditor.value;
-
-  // Find all tokens: {{character:Name}}, {{location:Name}}, or {{object:Name}}
-  const tokenRegex = /\{\{(character|location|object):([^}]+)\}\}/g;
-  const tokens = [...text.matchAll(tokenRegex)];
-
-  if (tokens.length === 0) {
-    // No tokens, just copy as-is
-    await navigator.clipboard.writeText(text);
-    Toast.success('Copied to clipboard (no references to expand)');
-    return;
-  }
-
-  try {
-    Loading.show();
-
-    // Fetch all unique characters, locations, and objects
-    const [charactersData, locationsData, objectsData] = await Promise.all([
-      API.getCharacters(),
-      API.getLocations(),
-      API.getObjects()
-    ]);
-
-    // Build lookup maps
-    const characterDescriptions = new Map();
-    const locationDescriptions = new Map();
-    const objectDescriptions = new Map();
-
-    // Fetch descriptions for referenced items
-    for (const [, type, name] of tokens) {
-      if (type === 'character') {
-        const char = charactersData.items.find(c => c.name === name);
-        if (char && !characterDescriptions.has(name)) {
-          const details = await API.getCharacter(char.id);
-          characterDescriptions.set(name, details.description || `[No description for ${name}]`);
-        }
-      } else if (type === 'location') {
-        const loc = locationsData.items.find(l => l.name === name);
-        if (loc && !locationDescriptions.has(name)) {
-          const details = await API.getLocation(loc.id);
-          locationDescriptions.set(name, details.description || `[No description for ${name}]`);
-        }
-      } else if (type === 'object') {
-        const obj = objectsData.items.find(o => o.name === name);
-        if (obj && !objectDescriptions.has(name)) {
-          const details = await API.getObject(obj.id);
-          objectDescriptions.set(name, details.description || `[No description for ${name}]`);
-        }
-      }
-    }
-
-    // Replace tokens with descriptions
-    let expandedText = text.replace(tokenRegex, (match, type, name) => {
-      if (type === 'character') {
-        return characterDescriptions.get(name) || `[Character "${name}" not found]`;
-      } else if (type === 'location') {
-        return locationDescriptions.get(name) || `[Location "${name}" not found]`;
-      } else if (type === 'object') {
-        return objectDescriptions.get(name) || `[Object "${name}" not found]`;
-      }
-      return match;
-    });
-
-    await navigator.clipboard.writeText(expandedText);
-    Toast.success(`Copied to clipboard (${tokens.length} reference${tokens.length > 1 ? 's' : ''} expanded)`);
-  } catch (err) {
-    console.error('Failed to expand references:', err);
-    Toast.error('Failed to expand references');
-  } finally {
-    Loading.hide();
-  }
-}
-
-/**
- * Bind event listeners
- */
-function bindEvents() {
-  // In share mode, only bind read-only interactions
-  if (shareToken) {
-    bindReadOnlyEvents();
-    return;
-  }
-
-  // Setup drag and drop for galleries
-  setupDragDrop(imagesGallery, 'images');
-  setupDragDrop(videosGallery, 'videos');
-
-  // Save buttons
-  savePromptsBtn.addEventListener('click', savePrompts);
-  saveNotesBtn.addEventListener('click', saveNotes);
-
-  // Auto-save on blur
-  promptsEditor.addEventListener('blur', savePrompts);
-  notesEditor.addEventListener('blur', saveNotes);
-
-  // Status cycling
-  shotStatus.addEventListener('click', cycleStatus);
-
-  // Reference picker buttons
-  const insertCharacterBtn = document.getElementById('insert-character-btn');
-  const insertLocationBtn = document.getElementById('insert-location-btn');
-  const insertObjectBtn = document.getElementById('insert-object-btn');
-  const expandRefsBtn = document.getElementById('expand-refs-btn');
-  const closeRefPickerBtn = document.getElementById('close-ref-picker-btn');
-  const refPickerModal = document.getElementById('ref-picker-modal');
-  const refPickerList = document.getElementById('ref-picker-list');
-
-  if (insertCharacterBtn) {
-    insertCharacterBtn.addEventListener('click', () => openRefPicker('character'));
-  }
-  if (insertLocationBtn) {
-    insertLocationBtn.addEventListener('click', () => openRefPicker('location'));
-  }
-  if (insertObjectBtn) {
-    insertObjectBtn.addEventListener('click', () => openRefPicker('object'));
-  }
-  if (expandRefsBtn) {
-    expandRefsBtn.addEventListener('click', expandAndCopy);
-  }
-  if (closeRefPickerBtn) {
-    closeRefPickerBtn.addEventListener('click', closeRefPicker);
-  }
-  if (refPickerModal) {
-    refPickerModal.addEventListener('click', (e) => {
-      if (e.target === refPickerModal) {
-        closeRefPicker();
-      }
-    });
-  }
-  if (refPickerList) {
-    refPickerList.addEventListener('click', (e) => {
-      const item = e.target.closest('.ref-picker-item');
-      if (item) {
-        insertReference(item.dataset.name);
-      }
-    });
-  }
-
-  // Title editing
-  shotTitle.addEventListener('click', startTitleEdit);
-  shotTitleInput.addEventListener('blur', saveTitleEdit);
-  shotTitleInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      saveTitleEdit();
-    } else if (e.key === 'Escape') {
-      cancelTitleEdit();
-    }
-  });
-
-  // Image gallery clicks - use timer to distinguish single vs double click
-  let clickTimer = null;
-  let preventSingleClick = false;
-
-  imagesGallery.addEventListener('click', (e) => {
-    const item = e.target.closest('.gallery__item');
-    if (!item) return;
-
-    const path = item.dataset.path;
-
-    // Ctrl/Cmd + click to set thumbnail immediately
-    if (e.ctrlKey || e.metaKey) {
-      setThumbnail(path);
-      return;
-    }
-
-    // Wait to see if it's a double-click
-    if (preventSingleClick) {
-      preventSingleClick = false;
-      return;
-    }
-
-    clickTimer = setTimeout(() => {
-      openLightbox(path);
-    }, 250);
-  });
-
-  // Double-click to set thumbnail
-  imagesGallery.addEventListener('dblclick', (e) => {
-    const item = e.target.closest('.gallery__item');
-    if (!item) return;
-
-    // Cancel the single-click lightbox
-    if (clickTimer) {
-      clearTimeout(clickTimer);
-      clickTimer = null;
-    }
-    preventSingleClick = true;
-
-    setThumbnail(item.dataset.path);
-  });
-
-  // Video gallery clicks - play video
-  videosGallery.addEventListener('click', (e) => {
-    const item = e.target.closest('.gallery__item');
-    if (!item) return;
-
-    const video = item.querySelector('video');
-    if (video) {
-      if (video.paused) {
-        video.play();
-      } else {
-        video.pause();
-      }
-    }
-  });
-
-  // Open folder button
-  openFolderBtn.addEventListener('click', () => {
-    // This won't actually work in browser - just show a message
-    Toast.show('Open your file explorer and navigate to: shots/' + shotData.folderName, 'info', 5000);
-  });
-
-  // Lightbox close
-  lightbox.addEventListener('click', (e) => {
-    if (e.target === lightbox) {
-      closeLightbox();
-    }
-  });
-
-  // Keyboard shortcuts
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeLightbox();
-    }
-    // Ctrl+S to save
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-      e.preventDefault();
-      if (document.activeElement === promptsEditor) {
-        savePrompts();
-      } else if (document.activeElement === notesEditor) {
-        saveNotes();
-      } else {
-        // Save both
-        savePrompts();
-        saveNotes();
-      }
-    }
-  });
-}
-
-// Initialize on DOM ready
 document.addEventListener('DOMContentLoaded', init);

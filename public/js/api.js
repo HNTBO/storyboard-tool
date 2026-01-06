@@ -222,6 +222,113 @@ const API = {
     return response.json();
   },
 
+  // ============ VERSION ENDPOINTS ============
+
+  /**
+   * Create a new version for a shot
+   */
+  async createVersion(id) {
+    const response = await fetch(`/api/shots/${encodeURIComponent(id)}/versions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    if (!response.ok) {
+      throw new Error('Failed to create version');
+    }
+    return response.json();
+  },
+
+  /**
+   * Save prompt to a specific version
+   */
+  async saveVersionPrompt(id, version, type, content) {
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}/versions/${version}/prompt/${type}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content })
+      }
+    );
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to save prompt');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get prompt from a specific version
+   */
+  async getVersionPrompt(id, version, type) {
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}/versions/${version}/prompt/${type}`
+    );
+    if (!response.ok) {
+      if (response.status === 404) return null;
+      throw new Error('Failed to get prompt');
+    }
+    return response.json();
+  },
+
+  /**
+   * Upload files to a specific version
+   */
+  async uploadVersionFiles(id, version, mediaType, files) {
+    const formData = new FormData();
+    for (const file of files) {
+      formData.append('files', file);
+    }
+
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}/versions/${version}/upload/${mediaType}`,
+      {
+        method: 'POST',
+        body: formData
+      }
+    );
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to upload files');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete a version
+   */
+  async deleteVersion(id, version) {
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}/versions/${version}`,
+      { method: 'DELETE' }
+    );
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete version');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete a media file
+   */
+  async deleteMedia(id, version, type, path) {
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}/versions/${version}/media/${type}`,
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path })
+      }
+    );
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete media');
+    }
+    return response.json();
+  },
+
   // ============ SHARE ENDPOINTS ============
 
   /**
