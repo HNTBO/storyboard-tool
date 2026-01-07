@@ -546,5 +546,26 @@ function bindEvents() {
   });
 }
 
-// Initialize on DOM ready
-document.addEventListener('DOMContentLoaded', init);
+// Initialize on DOM ready with auth
+document.addEventListener('DOMContentLoaded', async () => {
+  // Initialize auth
+  await StoryboardAuth.initClerk();
+
+  // Check if user is signed in (skip auth check in share mode)
+  if (!StoryboardAuth.isShareMode()) {
+    const isAuth = await StoryboardAuth.requireAuth();
+    if (!isAuth) {
+      // Sign-in flow started, don't continue loading
+      return;
+    }
+
+    // Mount user button
+    StoryboardAuth.mountUserButton('#clerk-user-button');
+  }
+
+  // Enable authenticated fetch for all API calls
+  enableAuthFetch();
+
+  // Continue with existing page initialization
+  init();
+});

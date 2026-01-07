@@ -5,6 +5,9 @@ const fsSync = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
 
+// Authentication
+const { setupClerkMiddleware, protectApiRoutes, getUserId } = require('./middleware/clerk-auth');
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -110,6 +113,18 @@ async function findProjectByToken(token) {
 
 // Middleware
 app.use(express.json());
+
+// Clerk authentication middleware
+setupClerkMiddleware(app);
+
+// ============ CONFIG ENDPOINT (PUBLIC) ============
+
+// Public endpoint for frontend to get Clerk publishable key
+app.get('/api/config', (req, res) => {
+  res.json({
+    clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY || null,
+  });
+});
 
 // ============ READ-ONLY SHARE ROUTE ============
 
@@ -335,6 +350,11 @@ app.get('/api/share/:token/objects', async (req, res) => {
     res.status(500).json({ error: 'Failed to load objects' });
   }
 });
+
+// ============ API ROUTE PROTECTION ============
+
+// Protect all /api/* routes except /api/share/* and /api/config
+app.use('/api', protectApiRoutes);
 
 // ============ SHARE MANAGEMENT ENDPOINTS ============
 

@@ -12,16 +12,27 @@
  *   enableAuthFetch();
  */
 
+// Store the original fetch immediately, before anything else runs
+const _nativeFetch = window.fetch.bind(window);
+
 /**
  * Fetch wrapper that includes auth token in requests
  * Falls back to regular fetch if auth is not available
  */
 async function authFetch(url, options = {}) {
+  // Convert URL object to string if needed
+  const urlString = typeof url === 'string' ? url : url.toString();
+
+  // Don't intercept Clerk's own API calls - use native fetch
+  if (urlString.includes('clerk.') || urlString.includes('.clerk.')) {
+    return _nativeFetch(url, options);
+  }
+
   // Don't add auth to share API endpoints
-  const isShareEndpoint = url.includes('/api/share/') || url.includes('/share/');
+  const isShareEndpoint = urlString.includes('/api/share/') || urlString.includes('/share/');
 
   // Don't add auth to config endpoint (needed before auth is set up)
-  const isConfigEndpoint = url === '/api/config';
+  const isConfigEndpoint = urlString === '/api/config';
 
   // Get auth token if available and not a public endpoint
   let token = null;
@@ -42,8 +53,8 @@ async function authFetch(url, options = {}) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  // Make the request
-  const response = await fetch(url, {
+  // Make the request using native fetch
+  const response = await _nativeFetch(url, {
     ...options,
     headers,
   });
@@ -64,13 +75,15 @@ async function authFetch(url, options = {}) {
  * Override the global fetch function to use authFetch
  * Call this early in your application before any API calls
  */
+let _authFetchEnabled = false;
+
 function enableAuthFetch() {
-  if (window._originalFetch) {
+  if (_authFetchEnabled) {
     console.warn('[AuthFetch] Already enabled');
     return;
   }
 
-  window._originalFetch = window.fetch;
+  _authFetchEnabled = true;
   window.fetch = authFetch;
   console.log('[AuthFetch] Global fetch override enabled');
 }
@@ -79,9 +92,9 @@ function enableAuthFetch() {
  * Restore the original fetch function
  */
 function disableAuthFetch() {
-  if (window._originalFetch) {
-    window.fetch = window._originalFetch;
-    delete window._originalFetch;
+  if (_authFetchEnabled) {
+    window.fetch = _nativeFetch;
+    _authFetchEnabled = false;
     console.log('[AuthFetch] Global fetch override disabled');
   }
 }

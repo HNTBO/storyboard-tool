@@ -900,7 +900,27 @@ function bindSettingsEvents() {
   });
 }
 
-// Bind settings events on load
-document.addEventListener('DOMContentLoaded', bindSettingsEvents);
+// Initialize on DOM ready with auth
+document.addEventListener('DOMContentLoaded', async () => {
+  // Initialize auth
+  await StoryboardAuth.initClerk();
 
-document.addEventListener('DOMContentLoaded', init);
+  // Check if user is signed in (skip auth check in share mode)
+  if (!StoryboardAuth.isShareMode()) {
+    const isAuth = await StoryboardAuth.requireAuth();
+    if (!isAuth) {
+      // Sign-in flow started, don't continue loading
+      return;
+    }
+
+    // Mount user button
+    StoryboardAuth.mountUserButton('#clerk-user-button');
+  }
+
+  // Enable authenticated fetch for all API calls
+  enableAuthFetch();
+
+  // Bind settings events and initialize page
+  bindSettingsEvents();
+  init();
+});

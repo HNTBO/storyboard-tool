@@ -91,6 +91,29 @@ async function requireAuth() {
     return true;
   }
 
+  // Wait for Clerk to fully load and check session state
+  // This handles the case where the page just reloaded after sign-in
+  if (!clerk.user) {
+    // Clerk may still be loading session, wait a bit
+    await new Promise(resolve => {
+      // Check if there's a session being loaded
+      if (clerk.session) {
+        resolve();
+        return;
+      }
+
+      // Wait for auth state to settle (max 3 seconds)
+      let attempts = 0;
+      const checkAuth = setInterval(() => {
+        attempts++;
+        if (clerk.user || clerk.session || attempts > 30) {
+          clearInterval(checkAuth);
+          resolve();
+        }
+      }, 100);
+    });
+  }
+
   if (clerk.user) {
     return true;
   }
