@@ -118,7 +118,9 @@ sudo ufw enable
 - **Restrict to Specific IP (for SSH):**
   ```bash
   sudo ufw allow from <YOUR_HOME_IP> to any port 22
-  ```
+  sudo ufw allow from 82.67.182.156 to any port 22
+  sudo ufw allow from 82.67.182.156 to any port 42345
+  ``` 
 
 ## 8. Change SSH Port (Optional)
 Changing the default port (22) reduces noise from automated bots.

@@ -88,6 +88,24 @@
     </div>
   </div>
 
+  <!-- Rename Project Modal -->
+  <div id="rename-project-modal" class="modal">
+    <div class="modal__content">
+      <h2>Rename Project</h2>
+      <form id="rename-project-form">
+        <label>
+          New Name:
+          <input type="text" id="rename-project-input" placeholder="New project name" required>
+        </label>
+        <input type="hidden" id="rename-project-old-name">
+        <div class="modal__actions">
+          <button type="button" class="btn btn--secondary" id="cancel-rename-project-btn">Cancel</button>
+          <button type="submit" class="btn btn--primary">Rename</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- New Project Modal -->
   <div id="new-project-modal" class="modal">
     <div class="modal__content modal__content--settings" style="min-height: auto;">
@@ -177,6 +195,10 @@
             <i data-lucide="folder"></i>
             Project
           </button>
+          <button class="settings-sidebar__item" data-settings-tab="visibility">
+            <i data-lucide="eye"></i>
+            Visibility
+          </button>
           <div class="settings-sidebar__section">Display</div>
           <button class="settings-sidebar__item" data-settings-tab="storyboard">
             <i data-lucide="layout-grid"></i>
@@ -206,6 +228,39 @@
               <div id="project-list-container" class="settings-project-list">
                 <!-- Projects will be rendered here -->
               </div>
+            </div>
+          </div>
+          <!-- Visibility Tab -->
+          <div class="settings-tab" id="settings-tab-visibility" style="display: none;">
+            <h2>Visibility</h2>
+            <p class="settings-hint" style="margin-bottom: var(--spacing-lg);">Control which UI elements are visible throughout the app.</p>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-ai-buttons-toggle">
+                <span>Hide AI Prompt Buttons</span>
+              </label>
+              <p class="settings-hint">Hide Save Prompt and Preview buttons in shot details</p>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-characters-toggle">
+                <span>Hide Characters</span>
+              </label>
+              <p class="settings-hint">Hide Characters tab from navigation</p>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-locations-toggle">
+                <span>Hide Locations</span>
+              </label>
+              <p class="settings-hint">Hide Locations tab from navigation</p>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-objects-toggle">
+                <span>Hide Objects</span>
+              </label>
+              <p class="settings-hint">Hide Objects tab from navigation</p>
             </div>
           </div>
           <!-- Storyboard Tab -->

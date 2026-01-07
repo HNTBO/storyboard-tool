@@ -989,6 +989,40 @@ textarea {
   opacity: 1;
 }
 
+/* Inline header layout: Position Title Status */
+.detail-header--inline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-lg) var(--spacing-xl);
+  border-bottom: 1px solid var(--border-subtle);
+  position: relative;
+}
+
+.detail-header__settings {
+  position: absolute;
+  right: var(--spacing-xl);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.detail-header--inline .detail-header__position {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.detail-header--inline .detail-header__title {
+  margin: 0;
+}
+
+.detail-header--inline .card__status {
+  position: static;
+  opacity: 1;
+}
+
 .detail-header__title {
   font-family: var(--font-body);
   font-size: 1.5rem;
@@ -1888,8 +1922,8 @@ body.read-only-mode #video-prompt-buttons {
 
 .detail-main {
   display: flex;
-  align-items: stretch;
-  min-height: calc(100vh - 80px);
+  justify-content: center;
+  padding: var(--spacing-xl) 0;
 }
 
 .detail-center {
@@ -1897,16 +1931,34 @@ body.read-only-mode #video-prompt-buttons {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--spacing-xl);
+  padding: 0 var(--spacing-xl);
   gap: var(--spacing-lg);
-  max-width: 900px;
-  margin: 0 auto;
+  max-width: 1100px;
 }
 
-/* Navigation Arrows */
+/* Media Row - contains arrows and media sections */
+.media-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: var(--spacing-md);
+}
+
+/* Media Sections container */
+.media-sections {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+  max-width: 900px;
+}
+
+/* Navigation Arrows - vertically centered alongside media */
 .nav-arrow {
   width: 60px;
   min-width: 60px;
+  height: auto;
+  align-self: center;
   background: transparent;
   border: none;
   color: var(--text-muted);
@@ -1916,6 +1968,7 @@ body.read-only-mode #video-prompt-buttons {
   align-items: center;
   justify-content: center;
   transition: all 0.2s ease;
+  padding: var(--spacing-xl) 0;
 }
 
 .nav-arrow:hover:not(:disabled) {
@@ -2030,5 +2083,35 @@ body.read-only-mode #video-prompt-buttons {
 body.read-only-mode #create-version-btn,
 body.read-only-mode .media-section__buttons,
 body.read-only-mode .gallery__item-delete {
+  display: none !important;
+}
+
+/* ============================================
+   VISIBILITY TOGGLES
+   ============================================ */
+
+/* Hide AI Prompt Buttons (Save Prompt, Preview) in detail page */
+body.hide-ai-buttons .media-section__buttons {
+  display: none !important;
+}
+
+/* When AI buttons are hidden, media section takes full width */
+body.hide-ai-buttons .media-section {
+  padding-top: var(--spacing-md);
+}
+
+/* Hide navigation links */
+body.hide-characters-nav .main-nav__link[href="characters.html"],
+body.hide-characters-nav .main-nav__link[href*="/characters"] {
+  display: none !important;
+}
+
+body.hide-locations-nav .main-nav__link[href="locations.html"],
+body.hide-locations-nav .main-nav__link[href*="/locations"] {
+  display: none !important;
+}
+
+body.hide-objects-nav .main-nav__link[href="objects.html"],
+body.hide-objects-nav .main-nav__link[href*="/objects"] {
   display: none !important;
 }

@@ -48,6 +48,19 @@ const deleteMessage = document.getElementById('delete-message');
 const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
 const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
 
+// Settings elements
+const detailSettingsBtn = document.getElementById('detail-settings-btn');
+const settingsModal = document.getElementById('settings-modal');
+const closeSettingsBtn = document.getElementById('close-settings-btn');
+const hideAiButtonsToggle = document.getElementById('hide-ai-buttons-toggle');
+const hideCharactersToggle = document.getElementById('hide-characters-toggle');
+const hideLocationsToggle = document.getElementById('hide-locations-toggle');
+const hideObjectsToggle = document.getElementById('hide-objects-toggle');
+const columnsSlider = document.getElementById('storyboard-columns-slider');
+const columnsInput = document.getElementById('storyboard-columns-input');
+const statusToggle = document.getElementById('storyboard-status-toggle');
+const titleToggle = document.getElementById('storyboard-title-toggle');
+
 function getAssetPath(relativePath) {
   if (shareToken) return `/share/${shareToken}/${relativePath}`;
   return `/${relativePath}`;
@@ -87,6 +100,9 @@ async function init() {
       currentVersion = shotData.versions[shotData.versions.length - 1].version;
     }
 
+    // Apply visibility settings from storyboard config
+    applyVisibilitySettings();
+
     renderHeader();
     renderVersionSelector();
     renderCurrentVersion();
@@ -109,9 +125,27 @@ function addReadOnlyBanner() {
   document.body.insertBefore(banner, document.body.firstChild);
 }
 
+/**
+ * Apply visibility settings from storyboard config
+ */
+function applyVisibilitySettings() {
+  if (!storyboardData?.gridConfig) return;
+  
+  const config = storyboardData.gridConfig;
+  document.body.classList.toggle('hide-ai-buttons', config.hideAiButtons || false);
+  document.body.classList.toggle('hide-characters-nav', config.hideCharacters || false);
+  document.body.classList.toggle('hide-locations-nav', config.hideLocations || false);
+  document.body.classList.toggle('hide-objects-nav', config.hideObjects || false);
+}
+
 function renderHeader() {
+  // Determine padding based on total slots
+  const totalSlots = storyboardData?.gridConfig?.totalSlots || 99;
+  const padLength = totalSlots > 99 ? 3 : 2;
+  const paddedPosition = String(shotData.gridPosition).padStart(padLength, '0');
+  
+  shotPosition.textContent = paddedPosition;
   shotTitle.textContent = shotData.title;
-  shotPosition.textContent = `Position ${shotData.gridPosition}`;
   updateStatusDisplay();
 }
 
@@ -705,5 +739,168 @@ function bindReadOnlyEvents() {
     if (e.key === 'ArrowRight') navigateToShot(nextShotBtn.dataset.shotId);
   });
 }
+
+// ============ SETTINGS MODAL ============
+
+function openSettingsModal() {
+  if (!settingsModal) return;
+
+  // Sync current values from storyboard config
+  if (storyboardData?.gridConfig) {
+    const config = storyboardData.gridConfig;
+    if (hideAiButtonsToggle) hideAiButtonsToggle.checked = config.hideAiButtons || false;
+    if (hideCharactersToggle) hideCharactersToggle.checked = config.hideCharacters || false;
+    if (hideLocationsToggle) hideLocationsToggle.checked = config.hideLocations || false;
+    if (hideObjectsToggle) hideObjectsToggle.checked = config.hideObjects || false;
+    if (columnsSlider) columnsSlider.value = config.columns || 10;
+    if (columnsInput) columnsInput.value = config.columns || 10;
+    if (statusToggle) statusToggle.checked = config.showStatus !== false;
+    if (titleToggle) titleToggle.checked = config.showTitle !== false;
+  }
+
+  settingsModal.classList.add('active');
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function closeSettingsModal() {
+  if (!settingsModal) return;
+  settingsModal.classList.remove('active');
+}
+
+function switchSettingsTab(tabName) {
+  document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+    btn.classList.toggle('settings-sidebar__item--active', btn.dataset.settingsTab === tabName);
+  });
+  document.querySelectorAll('.settings-tab').forEach(tab => {
+    tab.style.display = tab.id === `settings-tab-${tabName}` ? 'block' : 'none';
+  });
+}
+
+async function handleVisibilityChange(key, value) {
+  if (!storyboardData?.gridConfig) return;
+
+  storyboardData.gridConfig[key] = value;
+  applyVisibilitySettings();
+
+  if (shareToken) return; // Don't save in share mode
+
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+async function handleColumnsChange(value) {
+  if (!storyboardData?.gridConfig) return;
+
+  const cols = parseInt(value) || 10;
+  storyboardData.gridConfig.columns = cols;
+  if (columnsSlider) columnsSlider.value = cols;
+  if (columnsInput) columnsInput.value = cols;
+
+  if (shareToken) return;
+
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+async function handleStatusToggleChange() {
+  if (!storyboardData?.gridConfig) return;
+
+  storyboardData.gridConfig.showStatus = statusToggle.checked;
+
+  if (shareToken) return;
+
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+async function handleTitleToggleChange() {
+  if (!storyboardData?.gridConfig) return;
+
+  storyboardData.gridConfig.showTitle = titleToggle.checked;
+
+  if (shareToken) return;
+
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+function bindSettingsEvents() {
+  if (!settingsModal) return;
+
+  // Open/close
+  if (detailSettingsBtn) {
+    detailSettingsBtn.addEventListener('click', openSettingsModal);
+  }
+  if (closeSettingsBtn) {
+    closeSettingsBtn.addEventListener('click', closeSettingsModal);
+  }
+
+  // Backdrop click
+  settingsModal.addEventListener('click', (e) => {
+    if (e.target === settingsModal) closeSettingsModal();
+  });
+
+  // Tab switching
+  document.querySelectorAll('[data-settings-tab]').forEach(btn => {
+    btn.addEventListener('click', () => switchSettingsTab(btn.dataset.settingsTab));
+  });
+
+  // Visibility toggles
+  if (hideAiButtonsToggle) {
+    hideAiButtonsToggle.addEventListener('change', () => handleVisibilityChange('hideAiButtons', hideAiButtonsToggle.checked));
+  }
+  if (hideCharactersToggle) {
+    hideCharactersToggle.addEventListener('change', () => handleVisibilityChange('hideCharacters', hideCharactersToggle.checked));
+  }
+  if (hideLocationsToggle) {
+    hideLocationsToggle.addEventListener('change', () => handleVisibilityChange('hideLocations', hideLocationsToggle.checked));
+  }
+  if (hideObjectsToggle) {
+    hideObjectsToggle.addEventListener('change', () => handleVisibilityChange('hideObjects', hideObjectsToggle.checked));
+  }
+
+  // Columns
+  if (columnsSlider) {
+    columnsSlider.addEventListener('input', () => handleColumnsChange(columnsSlider.value));
+  }
+  if (columnsInput) {
+    columnsInput.addEventListener('change', () => handleColumnsChange(columnsInput.value));
+  }
+
+  // Status/title toggles
+  if (statusToggle) {
+    statusToggle.addEventListener('change', handleStatusToggleChange);
+  }
+  if (titleToggle) {
+    titleToggle.addEventListener('change', handleTitleToggleChange);
+  }
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    // Ctrl+, or Cmd+, to open settings
+    if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+      e.preventDefault();
+      openSettingsModal();
+    }
+    if (e.key === 'Escape' && settingsModal.classList.contains('active')) {
+      closeSettingsModal();
+    }
+  });
+}
+
+// Bind settings events on load
+document.addEventListener('DOMContentLoaded', bindSettingsEvents);
 
 document.addEventListener('DOMContentLoaded', init);

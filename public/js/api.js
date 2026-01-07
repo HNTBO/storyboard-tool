@@ -61,6 +61,22 @@ const API = {
     return response.json();
   },
 
+  /**
+   * Rename a project
+   */
+  async renameProject(oldName, newName) {
+    const response = await fetch(`/api/projects/${encodeURIComponent(oldName)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newName })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to rename project');
+    }
+    return response.json();
+  },
+
   // ============ STORYBOARD ENDPOINTS ============
 
   /**

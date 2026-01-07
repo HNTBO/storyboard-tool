@@ -61,6 +61,12 @@ const columnsInput = document.getElementById('storyboard-columns-input');
 const titleToggle = document.getElementById('storyboard-title-toggle');
 const headerSlider = document.getElementById('header-columns-slider');
 
+// Visibility toggles
+const hideAiButtonsToggle = document.getElementById('hide-ai-buttons-toggle');
+const hideCharactersToggle = document.getElementById('hide-characters-toggle');
+const hideLocationsToggle = document.getElementById('hide-locations-toggle');
+const hideObjectsToggle = document.getElementById('hide-objects-toggle');
+
 let saveTimeout = null;
 
 // Status cycle order
@@ -117,6 +123,13 @@ const deleteProjectModal = document.getElementById('delete-project-modal');
 const confirmDeleteProjectBtn = document.getElementById('confirm-delete-project-btn');
 const cancelDeleteProjectBtn = document.getElementById('cancel-delete-project-btn');
 const deleteProjectNameSpan = document.getElementById('delete-project-name');
+
+// Rename project elements
+const renameProjectModal = document.getElementById('rename-project-modal');
+const renameProjectForm = document.getElementById('rename-project-form');
+const renameProjectInput = document.getElementById('rename-project-input');
+const renameProjectOldName = document.getElementById('rename-project-old-name');
+const cancelRenameProjectBtn = document.getElementById('cancel-rename-project-btn');
 
 let projectToDelete = null;
 
@@ -187,26 +200,26 @@ async function loadProjects() {
  */
 function renderProjectList(projects, currentActive) {
   projectListContainer.innerHTML = '';
-  
+
   projects.forEach(name => {
     const isActive = name === currentActive;
-    
+
     // Create Item
     const item = document.createElement('div');
     item.className = `settings-project-item ${isActive ? 'active' : ''}`;
-    
+
     // Project Name (Click to switch)
     const nameEl = document.createElement('span');
     nameEl.className = 'settings-project-name';
     nameEl.textContent = name;
     nameEl.onclick = () => !isActive && switchProject(name);
     item.appendChild(nameEl);
-    
+
     // Actions Wrapper
     const actions = document.createElement('div');
     actions.className = 'settings-project-actions';
-    
-    // Active Badge
+
+    // Active Badge + Rename button
     if (isActive) {
       const badge = document.createElement('span');
       badge.style.fontSize = '0.75rem';
@@ -214,24 +227,45 @@ function renderProjectList(projects, currentActive) {
       badge.style.marginRight = '8px';
       badge.textContent = 'Active';
       actions.appendChild(badge);
-    } 
-    // Delete Button (only if not active)
+
+      // Rename button for active project
+      const renameBtn = document.createElement('button');
+      renameBtn.className = 'settings-project-delete';
+      renameBtn.innerHTML = '<i data-lucide="pencil" style="width: 16px; height: 16px;"></i>';
+      renameBtn.title = 'Rename Project';
+      renameBtn.onclick = (e) => {
+        e.stopPropagation();
+        openRenameProjectModal(name);
+      };
+      actions.appendChild(renameBtn);
+    }
+    // Rename + Delete buttons (for non-active projects)
     else {
+      const renameBtn = document.createElement('button');
+      renameBtn.className = 'settings-project-delete';
+      renameBtn.innerHTML = '<i data-lucide="pencil" style="width: 16px; height: 16px;"></i>';
+      renameBtn.title = 'Rename Project';
+      renameBtn.onclick = (e) => {
+        e.stopPropagation();
+        openRenameProjectModal(name);
+      };
+      actions.appendChild(renameBtn);
+
       const deleteBtn = document.createElement('button');
       deleteBtn.className = 'settings-project-delete';
       deleteBtn.innerHTML = '<i data-lucide="trash-2" style="width: 16px; height: 16px;"></i>';
       deleteBtn.title = 'Delete Project';
       deleteBtn.onclick = (e) => {
-        e.stopPropagation(); // Prevent switching
+        e.stopPropagation();
         openDeleteProjectModal(name);
       };
       actions.appendChild(deleteBtn);
     }
-    
+
     item.appendChild(actions);
     projectListContainer.appendChild(item);
   });
-  
+
   // Re-initialize icons for the new elements
   lucide.createIcons();
 }
@@ -328,6 +362,64 @@ async function handleDeleteProject() {
 }
 
 /**
+ * Open Rename Project Modal
+ */
+function openRenameProjectModal(name) {
+  closeSettingsModal();
+  renameProjectOldName.value = name;
+  renameProjectInput.value = name;
+  renameProjectModal.classList.add('active');
+  renameProjectInput.focus();
+  renameProjectInput.select();
+}
+
+/**
+ * Close Rename Project Modal
+ */
+function closeRenameProjectModal() {
+  renameProjectModal.classList.remove('active');
+  renameProjectOldName.value = '';
+  renameProjectInput.value = '';
+}
+
+/**
+ * Handle Project Rename
+ */
+async function handleRenameProject(e) {
+  if (e) e.preventDefault();
+
+  const oldName = renameProjectOldName.value;
+  const newName = renameProjectInput.value.trim();
+
+  if (!oldName || !newName || oldName === newName) {
+    closeRenameProjectModal();
+    return;
+  }
+
+  try {
+    Loading.show();
+    const result = await API.renameProject(oldName, newName);
+
+    // If the renamed project was active, update the title
+    if (activeProject === oldName) {
+      activeProject = result.newName;
+      projectTitle.textContent = result.newName;
+      document.title = `${result.newName} - Storyboard`;
+    }
+
+    Toast.success(`Renamed to "${result.newName}"`);
+    closeRenameProjectModal();
+    openSettingsModal(); // Re-open settings
+    loadProjects(); // Refresh list
+  } catch (err) {
+    console.error('Failed to rename project:', err);
+    Toast.error(err.message || 'Failed to rename project');
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
  * Handle new project form submission
  */
 async function handleNewProject(e, emptyCanvas = false) {
@@ -369,6 +461,12 @@ function applyGridConfig() {
   if (headerSlider) headerSlider.value = columns;
   if (statusToggle) statusToggle.checked = storyboardData.gridConfig.showStatus !== false;
   if (titleToggle) titleToggle.checked = storyboardData.gridConfig.showTitle !== false;
+  
+  // Visibility toggles
+  if (hideAiButtonsToggle) hideAiButtonsToggle.checked = storyboardData.gridConfig.hideAiButtons || false;
+  if (hideCharactersToggle) hideCharactersToggle.checked = storyboardData.gridConfig.hideCharacters || false;
+  if (hideLocationsToggle) hideLocationsToggle.checked = storyboardData.gridConfig.hideLocations || false;
+  if (hideObjectsToggle) hideObjectsToggle.checked = storyboardData.gridConfig.hideObjects || false;
 
   updateGridStyles();
 }
@@ -393,6 +491,12 @@ function updateGridStyles() {
   } else {
     grid.classList.add('hide-titles');
   }
+  
+  // Visibility toggles - apply to document.body for global effect
+  document.body.classList.toggle('hide-ai-buttons', storyboardData?.gridConfig?.hideAiButtons || false);
+  document.body.classList.toggle('hide-characters-nav', storyboardData?.gridConfig?.hideCharacters || false);
+  document.body.classList.toggle('hide-locations-nav', storyboardData?.gridConfig?.hideLocations || false);
+  document.body.classList.toggle('hide-objects-nav', storyboardData?.gridConfig?.hideObjects || false);
 }
 
 
@@ -796,14 +900,9 @@ async function handleAddShot(e) {
     Loading.show();
     const newCard = await API.createShot(title);
 
-    // If a specific position was requested, use it
+    // If a specific position was requested (empty slot clicked), use that position directly
+    // No shifting needed - the empty slot becomes the new card's position
     if (pendingPosition !== null) {
-      // Shift other cards if needed
-      storyboardData.cards.forEach(card => {
-        if (card.gridPosition >= pendingPosition && card.id !== newCard.id) {
-          card.gridPosition++;
-        }
-      });
       newCard.gridPosition = pendingPosition;
     }
 
@@ -1189,9 +1288,6 @@ function openSettingsModal() {
   if (statusToggle) {
     statusToggle.checked = storyboardData?.gridConfig?.showStatus !== false;
   }
-  if (streamlinedToggle) {
-    streamlinedToggle.checked = storyboardData?.gridConfig?.streamlined || false;
-  }
   // Reinitialize Lucide icons in the modal
   if (typeof lucide !== 'undefined') {
     lucide.createIcons();
@@ -1264,6 +1360,23 @@ async function handleTitleChange() {
 }
 
 /**
+ * Handle visibility toggle changes
+ */
+async function handleVisibilityChange(key, value) {
+  storyboardData.gridConfig[key] = value;
+  updateGridStyles();
+  
+  // Skip save in share mode - local only
+  if (shareMode) return;
+  
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+/**
  * Bind event listeners
  */
 function bindEvents() {
@@ -1293,6 +1406,10 @@ function bindEvents() {
     // Delete Project Modal
     if (confirmDeleteProjectBtn) confirmDeleteProjectBtn.addEventListener('click', handleDeleteProject);
     if (cancelDeleteProjectBtn) cancelDeleteProjectBtn.addEventListener('click', closeDeleteProjectModal);
+
+    // Rename Project Modal
+    if (renameProjectForm) renameProjectForm.addEventListener('submit', handleRenameProject);
+    if (cancelRenameProjectBtn) cancelRenameProjectBtn.addEventListener('click', closeRenameProjectModal);
 
     // Add shot modal
     cancelAddBtn.addEventListener('click', closeAddModal);
@@ -1355,6 +1472,20 @@ function bindEvents() {
     titleToggle.addEventListener('change', handleTitleChange);
   }
 
+  // Visibility toggles
+  if (hideAiButtonsToggle) {
+    hideAiButtonsToggle.addEventListener('change', () => handleVisibilityChange('hideAiButtons', hideAiButtonsToggle.checked));
+  }
+  if (hideCharactersToggle) {
+    hideCharactersToggle.addEventListener('change', () => handleVisibilityChange('hideCharacters', hideCharactersToggle.checked));
+  }
+  if (hideLocationsToggle) {
+    hideLocationsToggle.addEventListener('change', () => handleVisibilityChange('hideLocations', hideLocationsToggle.checked));
+  }
+  if (hideObjectsToggle) {
+    hideObjectsToggle.addEventListener('change', () => handleVisibilityChange('hideObjects', hideObjectsToggle.checked));
+  }
+
   // Close modals on backdrop click (only bind for modals that exist in share mode)
   addShotModal.addEventListener('click', (e) => {
     if (e.target === addShotModal) closeAddModal();
@@ -1365,6 +1496,11 @@ function bindEvents() {
   newProjectModal.addEventListener('click', (e) => {
     if (e.target === newProjectModal) closeNewProjectModal();
   });
+  if (renameProjectModal) {
+    renameProjectModal.addEventListener('click', (e) => {
+      if (e.target === renameProjectModal) closeRenameProjectModal();
+    });
+  }
   shareModal.addEventListener('click', (e) => {
     if (e.target === shareModal) closeShareModal();
   });
@@ -1386,6 +1522,7 @@ function bindEvents() {
       closeAddModal();
       closeDeleteModal();
       closeNewProjectModal();
+      closeRenameProjectModal();
       closeShareModal();
       closeSnapshotsModal();
       closeSettingsModal();

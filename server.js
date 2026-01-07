@@ -1053,17 +1053,34 @@ async function syncFoldersWithStoryboard(storyboardData) {
     // 6. Update all thumbnail paths for all cards
     for (const card of storyboardData.cards) {
       if (card.thumbnailPath && card.folderName) {
-        // Robust replacement: shots/OLD_FOLDER/images/FILE -> shots/NEW_FOLDER/images/FILE
-        // We look for the pattern "shots/[anything]/images/"
-        const match = card.thumbnailPath.match(/shots\/[^/]+\/images\/(.+)$/);
-        if (match) {
-          const fileName = match[1];
-          card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+        // Handle both versioned and legacy path structures:
+        // - Versioned: shots/OLD_FOLDER/v01/images/FILE -> shots/NEW_FOLDER/v01/images/FILE
+        // - Legacy: shots/OLD_FOLDER/images/FILE -> shots/NEW_FOLDER/images/FILE
+        
+        // Try versioned pattern first: shots/FOLDER/VERSION/images/FILE
+        const versionedMatch = card.thumbnailPath.match(/shots\/[^/]+\/(v\d{2})\/images\/(.+)$/);
+        if (versionedMatch) {
+          const version = versionedMatch[1];
+          const fileName = versionedMatch[2];
+          card.thumbnailPath = `shots/${card.folderName}/${version}/images/${fileName}`;
         } else {
-          // Fallback for non-standard paths
-          const parts = card.thumbnailPath.split('/');
-          const fileName = parts[parts.length - 1];
-          card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+          // Try legacy pattern: shots/FOLDER/images/FILE
+          const legacyMatch = card.thumbnailPath.match(/shots\/[^/]+\/images\/(.+)$/);
+          if (legacyMatch) {
+            const fileName = legacyMatch[1];
+            card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+          } else {
+            // Fallback for non-standard paths - keep the file path suffix
+            const parts = card.thumbnailPath.split('/');
+            const fileName = parts[parts.length - 1];
+            // Check if there's a version in the path
+            const versionPart = parts.find(p => /^v\d{2}$/.test(p));
+            if (versionPart) {
+              card.thumbnailPath = `shots/${card.folderName}/${versionPart}/images/${fileName}`;
+            } else {
+              card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+            }
+          }
         }
       }
     }
@@ -1292,6 +1309,7 @@ app.delete('/api/projects/:name', async (req, res) => {
 });
 
 // PUT /api/projects/active - Switch to a different project
+// NOTE: This route MUST come before /api/projects/:name to avoid route conflicts
 app.put('/api/projects/active', async (req, res) => {
   try {
     const { name } = req.body;
@@ -1326,6 +1344,56 @@ app.put('/api/projects/active', async (req, res) => {
   } catch (err) {
     console.error('Error switching project:', err);
     res.status(500).json({ error: 'Failed to switch project' });
+  }
+});
+
+// PUT /api/projects/:name - Rename a project
+app.put('/api/projects/:name', async (req, res) => {
+  const { name: oldName } = req.params;
+  const { newName } = req.body;
+
+  if (!oldName || !newName || !newName.trim()) {
+    return res.status(400).json({ error: 'Both old and new project names are required' });
+  }
+
+  const trimmedNewName = newName.trim();
+  const safeNewName = trimmedNewName.replace(/[<>:"/\\|?*]/g, '-');
+
+  if (safeNewName !== trimmedNewName) {
+    return res.status(400).json({ error: 'Project name contains invalid characters' });
+  }
+
+  const oldProjectDir = path.join(PROJECTS_DIR, oldName);
+  const newProjectDir = path.join(PROJECTS_DIR, safeNewName);
+
+  try {
+    // Check if old project exists
+    await fs.access(oldProjectDir);
+
+    // Check if new name already exists
+    try {
+      await fs.access(newProjectDir);
+      return res.status(400).json({ error: 'A project with that name already exists' });
+    } catch {
+      // Good - new name doesn't exist
+    }
+
+    // Rename the directory
+    await fs.rename(oldProjectDir, newProjectDir);
+
+    // If this was the active project, update activeProject
+    if (activeProject === oldName) {
+      activeProject = safeNewName;
+    }
+
+    console.log(`[Project] Renamed project: ${oldName} -> ${safeNewName}`);
+    res.json({ success: true, oldName, newName: safeNewName });
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      return res.status(404).json({ error: 'Project not found' });
+    }
+    console.error('Error renaming project:', err);
+    res.status(500).json({ error: 'Failed to rename project' });
   }
 });
 

@@ -11,61 +11,65 @@
 </head>
 <body>
   <!-- Header -->
-  <header class="detail-header detail-header--centered">
+  <header class="detail-header detail-header--inline">
+    <span class="detail-header__position" id="shot-position"></span>
     <h1 class="detail-header__title" id="shot-title" title="Click to edit title">Loading...</h1>
     <input type="text" class="detail-header__title-input" id="shot-title-input" style="display: none;">
-    <span class="detail-header__position" id="shot-position"></span>
-    <div class="detail-header__status">
-      <span class="card__status" id="shot-status" data-action="cycle-status" title="Click to change status"></span>
-    </div>
+    <span class="card__status" id="shot-status" data-action="cycle-status" title="Click to change status"></span>
+    <button id="detail-settings-btn" class="icon-btn detail-header__settings" title="Settings (Ctrl+,)">
+      <i data-lucide="settings"></i>
+    </button>
   </header>
 
   <main class="detail-main">
-    <!-- Left Navigation Arrow -->
-    <button class="nav-arrow nav-arrow--prev" id="prev-shot-btn" title="Previous shot">
-      <span>&larr;</span>
-    </button>
-
     <!-- Center Content -->
     <div class="detail-center">
-      <!-- Version Bar (same width as media) -->
-      <div class="version-bar version-bar--inline" id="version-bar">
-        <div class="version-bar__versions" id="version-buttons"></div>
-        <button class="version-btn version-btn--action" id="create-version-btn" title="Create new version">+ New</button>
+      <!-- Media Row with Navigation Arrows -->
+      <div class="media-row">
+        <!-- Left Navigation Arrow -->
+        <button class="nav-arrow nav-arrow--prev" id="prev-shot-btn" title="Previous shot">
+          <span>&larr;</span>
+        </button>
+
+        <!-- Media Sections -->
+        <div class="media-sections">
+          <!-- Version Bar (inside media-sections for alignment) -->
+          <div class="version-bar version-bar--inline" id="version-bar">
+            <div class="version-bar__versions" id="version-buttons"></div>
+            <button class="version-btn version-btn--action" id="create-version-btn" title="Create new version">+ New</button>
+          </div>
+          <!-- Images Section -->
+          <section class="media-section" id="images-section">
+            <div class="media-section__buttons">
+              <button class="version-btn" id="save-image-prompt-btn" title="Save clipboard as image prompt">Save Image Prompt</button>
+              <button class="version-btn" id="preview-image-prompt-btn" title="Preview image prompt">Preview</button>
+            </div>
+            <div class="gallery gallery--padded" id="images-gallery">
+              <p class="gallery__empty">No images in this version</p>
+            </div>
+          </section>
+
+          <!-- Videos Section -->
+          <section class="media-section" id="videos-section">
+            <div class="media-section__buttons">
+              <button class="version-btn" id="save-video-prompt-btn" title="Save clipboard as video prompt">Save Video Prompt</button>
+              <button class="version-btn" id="preview-video-prompt-btn" title="Preview video prompt">Preview</button>
+            </div>
+            <div class="gallery gallery--padded" id="videos-gallery">
+              <p class="gallery__empty">No videos in this version</p>
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Navigation Arrow -->
+        <button class="nav-arrow nav-arrow--next" id="next-shot-btn" title="Next shot">
+          <span>&rarr;</span>
+        </button>
       </div>
 
-      <!-- Images Section -->
-      <section class="media-section" id="images-section">
-        <div class="media-section__buttons">
-          <button class="version-btn" id="save-image-prompt-btn" title="Save clipboard as image prompt">Save Image Prompt</button>
-          <button class="version-btn" id="preview-image-prompt-btn" title="Preview image prompt">Preview</button>
-        </div>
-        <div class="gallery gallery--padded" id="images-gallery">
-          <p class="gallery__empty">No images in this version</p>
-        </div>
-      </section>
-
-      <!-- Videos Section -->
-      <section class="media-section" id="videos-section">
-        <div class="media-section__buttons">
-          <button class="version-btn" id="save-video-prompt-btn" title="Save clipboard as video prompt">Save Video Prompt</button>
-          <button class="version-btn" id="preview-video-prompt-btn" title="Preview video prompt">Preview</button>
-        </div>
-        <div class="gallery gallery--padded" id="videos-gallery">
-          <p class="gallery__empty">No videos in this version</p>
-        </div>
-      </section>
-
       <!-- Back to Grid Link -->
-      <a href="storyboard.html" class="back-link" id="back-link">
-        <span>&larr;</span> Back to Grid
-      </a>
+      <a href="storyboard.html" class="back-link" id="back-link">Back to Grid</a>
     </div>
-
-    <!-- Right Navigation Arrow -->
-    <button class="nav-arrow nav-arrow--next" id="next-shot-btn" title="Next shot">
-      <span>&rarr;</span>
-    </button>
   </main>
 
   <!-- Delete Confirmation Modal -->
@@ -111,6 +115,85 @@
     </div>
   </div>
 
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal">
+    <div class="modal__content modal__content--settings">
+      <button class="settings-close" id="close-settings-btn">×</button>
+      <div class="settings-layout">
+        <aside class="settings-sidebar">
+          <div class="settings-sidebar__section">Project</div>
+          <button class="settings-sidebar__item settings-sidebar__item--active" data-settings-tab="visibility">
+            <i data-lucide="eye"></i>
+            Visibility
+          </button>
+          <div class="settings-sidebar__section">Display</div>
+          <button class="settings-sidebar__item" data-settings-tab="storyboard">
+            <i data-lucide="layout-grid"></i>
+            Storyboard
+          </button>
+        </aside>
+        <main class="settings-content">
+          <!-- Visibility Tab -->
+          <div class="settings-tab" id="settings-tab-visibility">
+            <h2>Visibility</h2>
+            <p class="settings-hint" style="margin-bottom: var(--spacing-lg);">Control which UI elements are visible throughout the app.</p>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-ai-buttons-toggle">
+                <span>Hide AI Prompt Buttons</span>
+              </label>
+              <p class="settings-hint">Hide Save Prompt and Preview buttons in shot details</p>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-characters-toggle">
+                <span>Hide Characters</span>
+              </label>
+              <p class="settings-hint">Hide Characters tab from navigation</p>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-locations-toggle">
+                <span>Hide Locations</span>
+              </label>
+              <p class="settings-hint">Hide Locations tab from navigation</p>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="hide-objects-toggle">
+                <span>Hide Objects</span>
+              </label>
+              <p class="settings-hint">Hide Objects tab from navigation</p>
+            </div>
+          </div>
+          <!-- Storyboard Tab -->
+          <div class="settings-tab" id="settings-tab-storyboard" style="display: none;">
+            <h2>Storyboard</h2>
+            <div class="settings-group">
+              <label class="settings-label">Columns</label>
+              <div class="settings-row">
+                <input type="range" id="storyboard-columns-slider" min="1" max="12" value="10" class="settings-slider">
+                <input type="number" id="storyboard-columns-input" min="1" max="12" value="10" class="settings-number">
+              </div>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="storyboard-status-toggle" checked>
+                <span>Show status</span>
+              </label>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="storyboard-title-toggle" checked>
+                <span>Show title</span>
+              </label>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </div>
+
   <!-- Loading overlay -->
   <div id="loading" class="loading">
     <div class="loading__spinner"></div>
@@ -119,7 +202,9 @@
   <!-- Toast notifications -->
   <div id="toast-container" class="toast-container"></div>
 
+  <script src="https://unpkg.com/lucide@latest"></script>
   <script src="/js/api.js"></script>
   <script src="/js/storyboard-detail.js"></script>
+  <script>lucide.createIcons();</script>
 </body>
 </html>
