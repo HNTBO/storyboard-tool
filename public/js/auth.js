@@ -67,9 +67,15 @@ async function initClerk() {
 
 /**
  * Check if we're in share mode (public read-only view)
+ * Checks both /share/ path and ?share= query parameter
  */
 function isShareMode() {
-  return window.location.pathname.startsWith('/share/');
+  if (window.location.pathname.startsWith('/share/')) {
+    return true;
+  }
+  // Also check for share query parameter (used on detail pages)
+  const params = new URLSearchParams(window.location.search);
+  return params.has('share');
 }
 
 /**
