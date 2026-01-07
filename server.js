@@ -238,7 +238,7 @@ app.get('/api/share/:token/storyboard', async (req, res) => {
   }
 });
 
-// Read-only shot details for share views
+// Read-only shot details for share views (versioned structure)
 app.get('/api/share/:token/shots/:id', async (req, res) => {
   const { token, id } = req.params;
   const result = await findProjectByToken(token);
@@ -261,21 +261,16 @@ app.get('/api/share/:token/shots/:id', async (req, res) => {
     const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
     const shotDir = path.join(shotsDir, folderName);
 
-    // Get files
-    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const videoExtensions = ['.mp4', '.webm', '.mov'];
+    // Get versions (same as authenticated endpoint)
+    const versions = await getVersionFolders(shotDir);
 
-    const images = await getFilesInDir(path.join(shotDir, 'images'), imageExtensions);
-    const videos = await getFilesInDir(path.join(shotDir, 'videos'), videoExtensions);
+    // Get version data for each version
+    const versionsData = await Promise.all(
+      versions.map(v => getVersionData(shotDir, v, folderName))
+    );
 
-    // Read prompts and notes
-    let prompts = '';
+    // Read notes (stays at root level)
     let notes = '';
-
-    try {
-      prompts = await fs.readFile(path.join(shotDir, 'prompts.md'), 'utf-8');
-    } catch { }
-
     try {
       notes = await fs.readFile(path.join(shotDir, 'notes.md'), 'utf-8');
     } catch { }
@@ -283,9 +278,7 @@ app.get('/api/share/:token/shots/:id', async (req, res) => {
     res.json({
       ...card,
       folderName,
-      images: images.map(f => `shots/${folderName}/images/${f}`),
-      videos: videos.map(f => `shots/${folderName}/videos/${f}`),
-      prompts,
+      versions: versionsData,
       notes
     });
   } catch (err) {
