@@ -1,5 +1,0 @@
-dns_ovh_endpoint=ovh-eu
-dns_ovh_application_key=ac411d430ca4b46f
-dns_ovh_application_secret=2f237317ad2a57269716c83e00c605ec
-dns_ovh_consumer_key=9e23c6b5a7c0fcbfe46517379f0585e3
-
