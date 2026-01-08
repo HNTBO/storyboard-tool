@@ -1,3 +1,9 @@
+---
+tags: [overview, roadmap, planning]
+created: 2024-12-15
+description: Feature roadmap and development phases
+---
+
 # Storyboard Tool - Roadmap
 
 ## Completed

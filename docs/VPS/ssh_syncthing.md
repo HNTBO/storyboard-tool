@@ -1,1 +1,0 @@
-ssh -L 9999:localhost:8384 root@46.62.220.149

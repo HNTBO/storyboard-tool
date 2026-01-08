@@ -1,3 +1,9 @@
+---
+tags: [learning, file-handling, nodejs]
+created: 2024-12-15
+description: Auto-thumbnail when first image is added to a shot
+---
+
 # Auto-Thumbnail File Watcher
 
 ## What It Does

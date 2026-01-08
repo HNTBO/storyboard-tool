@@ -1,3 +1,9 @@
+---
+tags: [learning, ui, debugging, performance]
+created: 2026-01-03
+description: Debugging UI jitter caused by input fighting, API spam, and scrollbar shifts
+---
+
 # UI Jitter Debugging: The "Perfect Storm"
 **Date:** 2026-01-03
 **Topic:** UI Performance & Layout Stability

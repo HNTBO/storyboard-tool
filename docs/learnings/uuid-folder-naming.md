@@ -1,3 +1,9 @@
+---
+tags: [learning, architecture, file-handling]
+created: 2024-12-15
+description: Stable folder naming using UUIDs to prevent path breakage
+---
+
 # UUID-Based Folder Naming System
 
 ## Problem Solved

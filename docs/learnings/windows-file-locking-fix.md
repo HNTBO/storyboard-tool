@@ -1,3 +1,9 @@
+---
+tags: [learning, windows, nodejs, file-handling]
+created: 2024-12-15
+description: Fixing EPERM errors when renaming watched folders on Windows
+---
+
 # Windows File Locking Fix
 
 ## The Problem

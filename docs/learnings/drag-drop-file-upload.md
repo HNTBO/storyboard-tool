@@ -1,3 +1,9 @@
+---
+tags: [learning, file-handling, multer, frontend]
+created: 2024-12-15
+description: Drag-and-drop file upload implementation for images and videos
+---
+
 # Drag-and-Drop File Upload
 
 ## What It Does
