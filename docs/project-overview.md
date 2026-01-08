@@ -50,7 +50,7 @@ graph TB
 | **Runtime** | [[nodejs]] | JavaScript execution |
 | **Framework** | [[express]] | HTTP server and routing |
 | **File Uploads** | [[multer]] | Image/video upload handling |
-| **Auth** | [[clerk]] / [[nginx]] Basic Auth | User authentication |
+| **Auth** | [[clerk]] | User authentication (Storyboard) |
 | **Containers** | [[docker]] | Application packaging |
 | **Reverse Proxy** | [[nginx]] | SSL, routing, auth |
 | **Hosting** | Hetzner VPS | Ubuntu server |

@@ -23,13 +23,13 @@ One-page explanations of each technology in the stack:
 
 | Technology | Description |
 |------------|-------------|
-| [[nodejs]] | JavaScript runtime and npm |
-| [[express]] | Web framework for APIs |
-| [[multer]] | File upload handling |
-| [[docker]] | Container technology |
-| [[nginx]] | Reverse proxy and SSL |
-| [[clerk]] | Authentication service |
-| [[git]] | Version control |
+| [[tech-guides/nodejs\|Node.js]] | JavaScript runtime and npm |
+| [[tech-guides/express\|Express]] | Web framework for APIs |
+| [[tech-guides/multer\|Multer]] | File upload handling |
+| [[tech-guides/docker\|Docker]] | Container technology |
+| [[tech-guides/nginx\|Nginx]] | Reverse proxy and SSL |
+| [[tech-guides/clerk\|Clerk]] | Authentication service |
+| [[tech-guides/git\|Git]] | Version control |
 
 ---
 
@@ -39,10 +39,10 @@ Step-by-step instructions for common tasks:
 
 | Guide | What it covers |
 |-------|----------------|
-| [[vps-deployment]] | Deploying and managing apps on VPS |
-| [[authentication]] | Nginx Basic Auth and Clerk setup |
-| [[syncthing-setup]] | File sync between PC and VPS |
-| [[excalidraw-setup]] | Self-hosted Excalidraw |
+| [[guides/vps-deployment\|VPS Deployment]] | Deploying and managing apps on VPS |
+| [[guides/authentication\|Authentication]] | Nginx Basic Auth and Clerk setup |
+| [[guides/syncthing-setup\|Syncthing Setup]] | File sync between PC and VPS |
+| [[guides/excalidraw-setup\|Excalidraw Setup]] | Self-hosted Excalidraw |
 
 ---
 
@@ -52,12 +52,12 @@ Concept explanations and debugging notes:
 
 | Topic | Description |
 |-------|-------------|
-| [[drag-drop-upload]] | Drag-and-drop file upload implementation |
-| [[uuid-folder-naming]] | Stable folder naming with UUIDs |
-| [[file-watcher-thumbnail]] | Auto-thumbnail from first image |
-| [[ui-jitter-fix]] | Debugging UI jitter issues |
-| [[windows-file-locking]] | Handling Windows file locks |
-| [[linux-permissions]] | Linux file permissions and chmod |
+| [[learnings/drag-drop-file-upload\|Drag & Drop Upload]] | Drag-and-drop file upload implementation |
+| [[learnings/uuid-folder-naming\|UUID Folder Naming]] | Stable folder naming with UUIDs |
+| [[learnings/file-watcher-auto-thumbnail\|Auto Thumbnail]] | Auto-thumbnail from first image |
+| [[learnings/ui-jitter-debugging-fix\|UI Jitter Fix]] | Debugging UI jitter issues |
+| [[learnings/windows-file-locking-fix\|Windows File Locking]] | Handling Windows file locks |
+| [[learnings/linux-permissions\|Linux Permissions]] | Linux file permissions and chmod |
 
 ---
 
@@ -67,8 +67,7 @@ Quick reference sheets:
 
 | Reference | Description |
 |-----------|-------------|
-| [[api-endpoints]] | All API routes |
-| [[folder-structure]] | Project directory layout |
+| [[reference/api-endpoints\|API Endpoints]] | All API routes |
 
 ---
 
