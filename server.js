@@ -1026,7 +1026,7 @@ async function syncFoldersWithStoryboard(storyboardData) {
         console.error(`  [Sync] Phase 1 failed for ${r.oldName}: ${err.message}`);
         r.failed = true;
         // Re-watch if rename failed
-        watchShotFolder(r.oldName);
+        await watchShotFolder(r.oldName);
       }
     }
 
@@ -1047,14 +1047,14 @@ async function syncFoldersWithStoryboard(storyboardData) {
         }
 
         await fs.rename(path.join(shotsDir, r.tempName), path.join(shotsDir, r.finalName));
-        watchShotFolder(r.finalName);
+        await watchShotFolder(r.finalName);
         r.card.folderName = r.finalName;
       } catch (err) {
         console.error(`  [Sync] Phase 2 failed for ${r.tempName}: ${err.message}`);
         // Try to recover by moving back to old name if possible
         try {
           await fs.rename(path.join(shotsDir, r.tempName), path.join(shotsDir, r.oldName));
-          watchShotFolder(r.oldName);
+          await watchShotFolder(r.oldName);
           r.card.folderName = r.oldName;
         } catch {
           // Stuck in temp name
@@ -1112,6 +1112,7 @@ const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const watchedFolders = new Map(); // Track active watchers
 
 // Check if a shot needs auto-thumbnail and set it
+// Supports both versioned (v01/images/) and legacy (images/) folder structures
 async function checkAndSetAutoThumbnail(shotId, folderName) {
   try {
     const storyboard = await readStoryboard();
@@ -1122,60 +1123,104 @@ async function checkAndSetAutoThumbnail(shotId, folderName) {
     // Only auto-set if no thumbnail exists
     if (card.thumbnailPath) return;
 
-    const imagesDir = path.join(getShotsDir(), folderName, 'images');
-    const images = await getFilesInDir(imagesDir, IMAGE_EXTENSIONS);
+    const shotDir = path.join(getShotsDir(), folderName);
 
-    if (images.length > 0) {
-      // Sort by name to get consistent "first" image
-      images.sort();
-      const firstImage = images[0];
+    // Try versioned structure first (look in latest version)
+    const versions = await getVersionFolders(shotDir);
+    if (versions.length > 0) {
+      const latestVersion = versions[versions.length - 1];
+      const imagesDir = path.join(shotDir, latestVersion, 'images');
+      const images = await getFilesInDir(imagesDir, IMAGE_EXTENSIONS);
+
+      if (images.length > 0) {
+        images.sort();
+        const firstImage = images[0];
+        const thumbnailPath = `shots/${folderName}/${latestVersion}/images/${firstImage}`;
+
+        card.thumbnailPath = thumbnailPath;
+        card.updatedAt = new Date().toISOString();
+        await writeStoryboard(storyboard);
+
+        console.log(`  Auto-thumbnail: ${card.title} → ${latestVersion}/${firstImage}`);
+        return;
+      }
+    }
+
+    // Fall back to legacy structure (images/ at root)
+    const legacyImagesDir = path.join(shotDir, 'images');
+    const legacyImages = await getFilesInDir(legacyImagesDir, IMAGE_EXTENSIONS);
+
+    if (legacyImages.length > 0) {
+      legacyImages.sort();
+      const firstImage = legacyImages[0];
       const thumbnailPath = `shots/${folderName}/images/${firstImage}`;
 
       card.thumbnailPath = thumbnailPath;
       card.updatedAt = new Date().toISOString();
       await writeStoryboard(storyboard);
 
-      console.log(`  Auto-thumbnail: ${card.title} → ${firstImage}`);
+      console.log(`  Auto-thumbnail: ${card.title} → ${firstImage} (legacy)`);
     }
   } catch (err) {
     console.error('Error in auto-thumbnail:', err.message);
   }
 }
 
-// Watch a shot's images folder for new files
-function watchShotFolder(folderName) {
-  const imagesDir = path.join(getShotsDir(), folderName, 'images');
+// Watch a shot's images folders for new files (both versioned and legacy)
+async function watchShotFolder(folderName) {
+  const shotDir = path.join(getShotsDir(), folderName);
   const shotId = folderName.slice(-8); // Extract ID from folder name
 
   // Don't duplicate watchers
   if (watchedFolders.has(folderName)) return;
 
+  const watchers = [];
+
   try {
-    // Ensure directory exists before watching
-    if (!fsSync.existsSync(imagesDir)) {
-      fsSync.mkdirSync(imagesDir, { recursive: true });
+    // Watch versioned folders (v01/images, v02/images, etc.)
+    const versions = await getVersionFolders(shotDir);
+    for (const version of versions) {
+      const versionImagesDir = path.join(shotDir, version, 'images');
+      if (fsSync.existsSync(versionImagesDir)) {
+        const watcher = fsSync.watch(versionImagesDir, { persistent: false }, async (eventType, filename) => {
+          try {
+            if (eventType === 'rename' && filename) {
+              const ext = path.extname(filename).toLowerCase();
+              if (IMAGE_EXTENSIONS.includes(ext)) {
+                setTimeout(() => checkAndSetAutoThumbnail(shotId, folderName), 500);
+              }
+            }
+          } catch (err) {
+            console.error(`  [Watcher] Callback error for ${folderName}/${version}: ${err.message}`);
+          }
+        });
+        watcher.on('error', () => {}); // Suppress errors
+        watchers.push(watcher);
+      }
     }
 
-    const watcher = fsSync.watch(imagesDir, { persistent: false }, async (eventType, filename) => {
-      try {
-        if (eventType === 'rename' && filename) {
-          const ext = path.extname(filename).toLowerCase();
-          if (IMAGE_EXTENSIONS.includes(ext)) {
-            // Small delay to ensure file is fully written
-            setTimeout(() => checkAndSetAutoThumbnail(shotId, folderName), 500);
+    // Also watch legacy images folder if it exists
+    const legacyImagesDir = path.join(shotDir, 'images');
+    if (fsSync.existsSync(legacyImagesDir)) {
+      const watcher = fsSync.watch(legacyImagesDir, { persistent: false }, async (eventType, filename) => {
+        try {
+          if (eventType === 'rename' && filename) {
+            const ext = path.extname(filename).toLowerCase();
+            if (IMAGE_EXTENSIONS.includes(ext)) {
+              setTimeout(() => checkAndSetAutoThumbnail(shotId, folderName), 500);
+            }
           }
+        } catch (err) {
+          console.error(`  [Watcher] Callback error for ${folderName}/images: ${err.message}`);
         }
-      } catch (err) {
-        console.error(`  [Watcher] Callback error for ${folderName}: ${err.message}`);
-      }
-    });
+      });
+      watcher.on('error', () => {}); // Suppress errors
+      watchers.push(watcher);
+    }
 
-    watcher.on('error', (err) => {
-      console.error(`  [Watcher] Runtime error for ${folderName}: ${err.message}`);
-      unwatchShotFolder(folderName);
-    });
-
-    watchedFolders.set(folderName, watcher);
+    if (watchers.length > 0) {
+      watchedFolders.set(folderName, watchers);
+    }
   } catch (err) {
     console.error(`  [Watcher] Failed to watch ${folderName}: ${err.message}`);
   }
@@ -1183,17 +1228,22 @@ function watchShotFolder(folderName) {
 
 // Stop watching a folder (used when folder is renamed)
 function unwatchShotFolder(folderName) {
-  const watcher = watchedFolders.get(folderName);
-  if (watcher) {
-    watcher.close();
+  const watchers = watchedFolders.get(folderName);
+  if (watchers) {
+    // Handle both single watcher (legacy) and array of watchers
+    if (Array.isArray(watchers)) {
+      watchers.forEach(w => w.close());
+    } else {
+      watchers.close();
+    }
     watchedFolders.delete(folderName);
   }
 }
 
 // Update watcher when folder is renamed
-function updateFolderWatcher(oldFolderName, newFolderName) {
+async function updateFolderWatcher(oldFolderName, newFolderName) {
   unwatchShotFolder(oldFolderName);
-  watchShotFolder(newFolderName);
+  await watchShotFolder(newFolderName);
 }
 
 // Initialize watchers for all existing shots
@@ -1203,7 +1253,7 @@ async function initializeWatchers() {
 
     for (const card of storyboard.cards) {
       if (card.folderName) {
-        watchShotFolder(card.folderName);
+        await watchShotFolder(card.folderName);
 
         // Also check if thumbnail should be auto-set for existing shots
         if (!card.thumbnailPath) {
@@ -1347,6 +1397,9 @@ app.put('/api/projects/active', async (req, res) => {
 
     // Switch project
     activeProject = name;
+
+    // Run migration for shots in the new project (converts legacy folders to versioned structure)
+    await migrateAllShotsToVersioned();
 
     // Initialize watchers for new project
     await initializeWatchers();
@@ -1710,9 +1763,9 @@ app.post('/api/shots', async (req, res) => {
       // Folder doesn't exist, good to proceed
     }
 
-    // Create folder structure
-    await fs.mkdir(path.join(folderPath, 'images'), { recursive: true });
-    await fs.mkdir(path.join(folderPath, 'videos'), { recursive: true });
+    // Create folder structure with versioned layout (v01/images, v01/videos)
+    await fs.mkdir(path.join(folderPath, 'v01', 'images'), { recursive: true });
+    await fs.mkdir(path.join(folderPath, 'v01', 'videos'), { recursive: true });
 
     // Create template prompts.md
     const promptsContent = `# ${title}
@@ -1772,7 +1825,7 @@ gothic horror, dark oil painting, monochrome chiaroscuro, haunting realism, cath
     await writeStoryboard(storyboard);
 
     // Start watching the new shot's images folder
-    watchShotFolder(folderName);
+    await watchShotFolder(folderName);
 
     res.json(newCard);
   } catch (err) {
@@ -2198,10 +2251,10 @@ app.put('/api/shots/:id/title', async (req, res) => {
         card.folderName = newFolderName;
 
         // Start watching the new folder path
-        watchShotFolder(newFolderName);
+        await watchShotFolder(newFolderName);
       } catch (err) {
         // Re-watch the old folder if rename failed
-        watchShotFolder(oldFolderName);
+        await watchShotFolder(oldFolderName);
         console.warn('Could not rename folder:', err.message);
         // Continue anyway - the folder might not exist yet
       }

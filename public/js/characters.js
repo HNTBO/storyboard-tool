@@ -318,6 +318,10 @@ async function switchProject(name) {
   try {
     Loading.show();
     await API.switchProject(name);
+
+    // Persist to localStorage for detail pages
+    localStorage.setItem('activeStoryboardProject', name);
+
     projectTitle.textContent = name;
     await loadCharacters();
   } catch (err) {

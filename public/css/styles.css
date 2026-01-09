@@ -325,7 +325,7 @@ textarea {
   background: var(--bg-card);
   border: 2px solid var(--border-subtle);
   border-radius: 8px;
-  cursor: grab;
+  cursor: pointer;
   overflow: hidden;
   transition: border-color 0.2s ease, transform 0.2s ease;
 }
@@ -334,7 +334,12 @@ textarea {
   border-color: var(--border-accent);
 }
 
-.card:active {
+/* Show grab cursor only when Ctrl is held (via JS class) */
+body.ctrl-held .card {
+  cursor: grab;
+}
+
+body.ctrl-held .card:active {
   cursor: grabbing;
 }
 
@@ -1588,17 +1593,27 @@ body.read-only-mode .detail-header__title:hover {
 }
 
 .read-only-banner {
-  background: var(--accent-gold);
-  color: #000;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--bg-dark);
+  color: var(--text-title);
   text-align: center;
   padding: var(--spacing-sm) var(--spacing-md);
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 400;
+  z-index: 100;
 }
 
 .read-only-banner a {
-  color: #000;
+  color: var(--text-title);
   text-decoration: underline;
+}
+
+/* Add bottom padding to body in read-only mode to prevent content being hidden behind banner */
+body.read-only-mode {
+  padding-bottom: 3rem;
 }
 
 /* ============================================

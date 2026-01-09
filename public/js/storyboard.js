@@ -181,6 +181,9 @@ async function loadProjects() {
     const data = await API.getProjects();
     activeProject = data.active;
 
+    // Persist to localStorage for detail pages
+    localStorage.setItem('activeStoryboardProject', activeProject);
+
     // Update title
     projectTitle.textContent = activeProject;
     document.title = `${activeProject} - Storyboard`;
@@ -280,6 +283,10 @@ async function switchProject(name) {
     Loading.show();
     await API.switchProject(name);
     activeProject = name;
+
+    // Persist to localStorage for detail pages
+    localStorage.setItem('activeStoryboardProject', name);
+
     projectTitle.textContent = name;
     document.title = `${name} - Storyboard`;
 
@@ -653,8 +660,37 @@ function createEmptySlot(position) {
     });
   }
 
+  // Drag and drop image to create new shot
+  if (!shareMode) {
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      el.classList.add('card--drag-hover');
+    });
+
+    el.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget && !el.contains(e.relatedTarget)) {
+        el.classList.remove('card--drag-hover');
+      }
+    });
+
+    el.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      el.classList.remove('card--drag-hover');
+
+      const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+      if (files.length === 0) return;
+
+      // Store the files and position for after naming
+      pendingDropFiles = files;
+      openAddModal(position);
+    });
+  }
+
   return el;
 }
+
+// Store files dropped on empty slot
+let pendingDropFiles = null;
 
 /**
  * Create the "+" card at end of grid to add new slot
@@ -727,8 +763,24 @@ function initSortable() {
     animation: 150,
     ghostClass: 'sortable-ghost',
     chosenClass: 'sortable-chosen',
-    filter: '.card--empty', // Don't drag empty slots
-    onEnd: handleDragEnd
+    filter: '.card--add-new', // Only exclude the "+" add slot card from dragging
+    // Only allow reordering when Ctrl is held (prevents accidental reorder, improves mobile, allows file drops)
+    onChoose: function(evt) {
+      // Check if Ctrl is held when starting to drag
+      this._ctrlHeld = evt.originalEvent && evt.originalEvent.ctrlKey;
+    },
+    onMove: function() {
+      // Block movement if Ctrl wasn't held at start
+      if (!this._ctrlHeld) {
+        return false;
+      }
+    },
+    onEnd: function(evt) {
+      // Only save if Ctrl was held (actual reorder intended)
+      if (this._ctrlHeld) {
+        handleDragEnd(evt);
+      }
+    }
   });
 }
 
@@ -885,6 +937,7 @@ function openAddModal(position = null) {
 function closeAddModal() {
   addShotModal.classList.remove('active');
   pendingPosition = null;
+  pendingDropFiles = null;
 }
 
 /**
@@ -895,6 +948,10 @@ async function handleAddShot(e) {
 
   const title = shotTitleInput.value.trim();
   if (!title) return;
+
+  // Capture pending files before closing modal
+  const filesToUpload = pendingDropFiles;
+  pendingDropFiles = null;
 
   try {
     Loading.show();
@@ -911,6 +968,22 @@ async function handleAddShot(e) {
     // Update with server-returned data (includes renamed folders)
     if (response.cards) {
       storyboardData.cards = response.cards;
+    }
+
+    // If files were dropped on empty slot, upload them now
+    if (filesToUpload && filesToUpload.length > 0) {
+      try {
+        const uploadResult = await API.uploadFiles(newCard.id, 'images', filesToUpload);
+        if (uploadResult && uploadResult.files && uploadResult.files.length > 0) {
+          // Set the first uploaded image as thumbnail
+          await API.setThumbnail(newCard.id, uploadResult.files[0].path);
+        }
+        // Refresh storyboard data to get updated thumbnail
+        storyboardData = await API.getStoryboard();
+      } catch (uploadErr) {
+        console.error('Failed to upload dropped files:', uploadErr);
+        Toast.error('Shot created but image upload failed');
+      }
     }
 
     closeAddModal();
@@ -1513,6 +1586,10 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    // Toggle ctrl-held class for cursor feedback
+    if (e.key === 'Control') {
+      document.body.classList.add('ctrl-held');
+    }
     // Ctrl+, or Cmd+, to open settings
     if ((e.ctrlKey || e.metaKey) && e.key === ',') {
       e.preventDefault();
@@ -1527,6 +1604,17 @@ function bindEvents() {
       closeSnapshotsModal();
       closeSettingsModal();
     }
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Control') {
+      document.body.classList.remove('ctrl-held');
+    }
+  });
+
+  // Also remove ctrl-held when window loses focus
+  window.addEventListener('blur', () => {
+    document.body.classList.remove('ctrl-held');
   });
 }
 

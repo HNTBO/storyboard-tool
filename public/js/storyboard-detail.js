@@ -90,6 +90,16 @@ async function init() {
       storyboardData = await API.getSharedStoryboard(shareToken);
       backLink.href = `/share/${shareToken}`;
     } else {
+      // Ensure correct project is active before loading data
+      // This fixes the issue where uploads would fail for non-default projects
+      const savedProject = localStorage.getItem('activeStoryboardProject');
+      if (savedProject) {
+        const { active } = await API.getProjects();
+        if (active !== savedProject) {
+          await API.switchProject(savedProject);
+        }
+      }
+
       [shotData, storyboardData] = await Promise.all([
         API.getShot(shotId),
         API.getStoryboard()
