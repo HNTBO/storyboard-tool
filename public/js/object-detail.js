@@ -10,11 +10,13 @@ let objectId = null;
 const itemName = document.getElementById('item-name');
 const itemNameInput = document.getElementById('item-name-input');
 const imagesGallery = document.getElementById('images-gallery');
-const thumbnailSection = document.getElementById('thumbnail-section');
+const descriptionDisplay = document.getElementById('description-display');
+const descriptionContent = document.getElementById('description-content');
+const descriptionEdit = document.getElementById('description-edit');
 const descriptionEditor = document.getElementById('description-editor');
+const editDescriptionBtn = document.getElementById('edit-description-btn');
 const saveDescriptionBtn = document.getElementById('save-description-btn');
-const descriptionIndicator = document.getElementById('description-indicator');
-const folderPath = document.getElementById('folder-path');
+const cancelDescriptionBtn = document.getElementById('cancel-description-btn');
 const lightbox = document.getElementById('lightbox');
 const lightboxImage = document.getElementById('lightbox-image');
 
@@ -41,7 +43,6 @@ async function init() {
     renderHeader();
     renderImages();
     renderDescription();
-    renderFolderInfo();
     bindEvents();
   } catch (err) {
     console.error('Failed to load object:', err);
@@ -68,56 +69,146 @@ function renderImages() {
     imagesGallery.innerHTML = `
       <p class="gallery__empty">No images yet. Drag & drop images here.</p>
     `;
-    thumbnailSection.style.display = 'none';
     return;
   }
-
-  thumbnailSection.style.display = 'block';
 
   imagesGallery.innerHTML = objectData.images.map(imgPath => {
     const isSelected = objectData.thumbnailPath === imgPath;
     return `
-      <div class="gallery__item ${isSelected ? 'selected' : ''}" data-path="${imgPath}">
+      <div class="gallery__item ${isSelected ? 'selected' : ''}" data-path="${imgPath}" title="Double-click to set as thumbnail">
         <img src="/${imgPath}" alt="Object image" loading="lazy">
+        <button class="gallery__item-delete" title="Delete image">&times;</button>
       </div>
     `;
   }).join('');
 }
 
 /**
- * Render description editor
+ * Render description in view mode
  */
 function renderDescription() {
+  const description = objectData.description || '';
+
+  if (!description.trim()) {
+    descriptionContent.innerHTML = '<p class="description-display__empty">No description yet. Click Edit to add one.</p>';
+  } else {
+    descriptionContent.innerHTML = renderMarkdown(description);
+  }
+
+  // Make sure we're in view mode
+  descriptionDisplay.style.display = 'block';
+  descriptionEdit.style.display = 'none';
+  editDescriptionBtn.textContent = 'Edit';
+}
+
+/**
+ * Simple markdown renderer
+ */
+function renderMarkdown(md) {
+  if (!md) return '';
+
+  // Escape HTML first
+  let html = md.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  // Headers
+  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+
+  // Bold and italic
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+
+  // Code blocks
+  html = html.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
+  html = html.replace(/`(.+?)`/g, '<code>$1</code>');
+
+  // Lists
+  html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
+  html = html.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+
+  // Paragraphs - split by double newlines
+  html = html.split('\n\n').map(block => {
+    block = block.trim();
+    if (!block) return '';
+    if (block.startsWith('<h') || block.startsWith('<pre>') || block.startsWith('<ul>')) return block;
+    return `<p>${block.replace(/\n/g, '<br>')}</p>`;
+  }).join('\n');
+
+  return html;
+}
+
+/**
+ * Enter edit mode
+ */
+function enterEditMode() {
   descriptionEditor.value = objectData.description || '';
+  descriptionDisplay.style.display = 'none';
+  descriptionEdit.style.display = 'block';
+  editDescriptionBtn.textContent = 'Cancel';
+  descriptionEditor.focus();
 }
 
 /**
- * Render folder info
+ * Exit edit mode without saving
  */
-function renderFolderInfo() {
-  folderPath.textContent = `objects/${objectData.folderName}`;
+function exitEditMode() {
+  descriptionDisplay.style.display = 'block';
+  descriptionEdit.style.display = 'none';
+  editDescriptionBtn.textContent = 'Edit';
 }
 
 /**
- * Save description
+ * Toggle edit mode
  */
-async function saveDescription() {
-  descriptionIndicator.textContent = 'Saving...';
-  descriptionIndicator.className = 'save-indicator save-indicator--saving';
+function toggleEditMode() {
+  if (descriptionEdit.style.display === 'none') {
+    enterEditMode();
+  } else {
+    exitEditMode();
+  }
+}
+
+/**
+ * Delete an image from the object
+ */
+async function deleteImage(imagePath) {
+  if (!confirm('Delete this image?')) return;
 
   try {
-    await API.saveObjectDescription(objectId, descriptionEditor.value);
-    descriptionIndicator.textContent = 'Saved';
-    descriptionIndicator.className = 'save-indicator save-indicator--saved';
+    Loading.show();
+    await API.deleteObjectImage(objectId, imagePath);
 
-    setTimeout(() => {
-      descriptionIndicator.textContent = '';
-    }, 2000);
+    // Refresh data
+    objectData = await API.getObject(objectId);
+    renderImages();
+    rebindImageEvents();
+
+    Toast.success('Image deleted');
+  } catch (err) {
+    console.error('Failed to delete image:', err);
+    Toast.error(err.message || 'Failed to delete image');
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Save description and return to view mode
+ */
+async function saveDescription() {
+  try {
+    Loading.show();
+    const newDescription = descriptionEditor.value;
+    await API.saveObjectDescription(objectId, newDescription);
+    objectData.description = newDescription;
+    renderDescription();
+    Toast.success('Description saved');
   } catch (err) {
     console.error('Failed to save description:', err);
     Toast.error('Failed to save description');
-    descriptionIndicator.textContent = 'Error';
-    descriptionIndicator.className = 'save-indicator';
+  } finally {
+    Loading.hide();
   }
 }
 
@@ -179,7 +270,6 @@ async function saveNameEdit() {
     objectData.name = newName;
     if (response.folderName) {
       objectData.folderName = response.folderName;
-      renderFolderInfo();
     }
     document.title = `${newName} - Object Details`;
     Toast.success('Name updated');
@@ -281,44 +371,11 @@ async function uploadFiles(files) {
 
 /**
  * Rebind image gallery events after re-render
+ * Note: This function is called after renderImages() to ensure fresh event bindings
  */
 function rebindImageEvents() {
-  let clickTimer = null;
-  let preventSingleClick = false;
-
-  imagesGallery.addEventListener('click', (e) => {
-    const item = e.target.closest('.gallery__item');
-    if (!item) return;
-
-    const path = item.dataset.path;
-
-    if (e.ctrlKey || e.metaKey) {
-      setThumbnail(path);
-      return;
-    }
-
-    if (preventSingleClick) {
-      preventSingleClick = false;
-      return;
-    }
-
-    clickTimer = setTimeout(() => {
-      openLightbox(path);
-    }, 250);
-  });
-
-  imagesGallery.addEventListener('dblclick', (e) => {
-    const item = e.target.closest('.gallery__item');
-    if (!item) return;
-
-    if (clickTimer) {
-      clearTimeout(clickTimer);
-      clickTimer = null;
-    }
-    preventSingleClick = true;
-
-    setThumbnail(item.dataset.path);
-  });
+  // Events are bound in bindEvents() via event delegation on the gallery container
+  // No need to rebind since we use event delegation
 }
 
 /**
@@ -328,11 +385,10 @@ function bindEvents() {
   // Setup drag and drop
   setupDragDrop();
 
-  // Save button
+  // Description edit/save/cancel
+  editDescriptionBtn.addEventListener('click', toggleEditMode);
   saveDescriptionBtn.addEventListener('click', saveDescription);
-
-  // Auto-save on blur
-  descriptionEditor.addEventListener('blur', saveDescription);
+  cancelDescriptionBtn.addEventListener('click', exitEditMode);
 
   // Name editing
   itemName.addEventListener('click', startNameEdit);
@@ -350,6 +406,17 @@ function bindEvents() {
   let preventSingleClick = false;
 
   imagesGallery.addEventListener('click', (e) => {
+    // Handle delete button click
+    const deleteBtn = e.target.closest('.gallery__item-delete');
+    if (deleteBtn) {
+      e.stopPropagation();
+      const item = deleteBtn.closest('.gallery__item');
+      if (item) {
+        deleteImage(item.dataset.path);
+      }
+      return;
+    }
+
     const item = e.target.closest('.gallery__item');
     if (!item) return;
 
@@ -371,6 +438,9 @@ function bindEvents() {
   });
 
   imagesGallery.addEventListener('dblclick', (e) => {
+    // Ignore double-click on delete button
+    if (e.target.closest('.gallery__item-delete')) return;
+
     const item = e.target.closest('.gallery__item');
     if (!item) return;
 

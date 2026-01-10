@@ -238,13 +238,12 @@ function renderImages(versionData) {
   imagesGallery.innerHTML = versionData.images.map(imgPath => {
     const isSelected = shotData.thumbnailPath === imgPath;
     return `
-      <div class="gallery__item ${isSelected ? 'selected' : ''}" 
-           data-path="${imgPath}" 
+      <div class="gallery__item ${isSelected ? 'selected' : ''}"
+           data-path="${imgPath}"
            data-type="image"
            title="Click to view • Ctrl+Click to set as thumbnail">
         <img src="${getAssetPath(imgPath)}" alt="Shot image" loading="lazy">
-        ${isSelected ? '<span class="gallery__item-badge">Thumbnail</span>' : ''}
-        <button class="gallery__item-delete" data-path="${imgPath}" data-media="image" title="Delete image">🗑</button>
+        <button class="gallery__item-delete" data-path="${imgPath}" data-media="image" title="Delete image">&times;</button>
       </div>
     `;
   }).join('');
@@ -431,32 +430,81 @@ function closeVideoLightbox() {
   lightboxVideo.src = '';
 }
 
-function openMarkdownLightbox(content, title) {
+// Store current prompt data for block deletion
+let currentPromptData = { type: null, blocks: [] };
+
+function openMarkdownLightbox(blocks, title, type) {
   markdownLightboxTitle.textContent = title;
-  markdownContent.innerHTML = renderMarkdown(content);
+  currentPromptData = { type, blocks };
+  markdownContent.innerHTML = renderPromptBlocks(blocks);
   markdownLightbox.classList.add('active');
 }
 
 function closeMarkdownLightbox() {
   markdownLightbox.classList.remove('active');
+  currentPromptData = { type: null, blocks: [] };
 }
 
-function renderMarkdown(md) {
-  if (!md) return '';
-  md = md.replace(/^---[\s\S]*?---\n*/m, '');
-  md = md.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  md = md.replace(/^### (.+)$/gm, '<h3>$1</h3>');
-  md = md.replace(/^## (.+)$/gm, '<h2>$1</h2>');
-  md = md.replace(/^# (.+)$/gm, '<h1>$1</h1>');
-  md = md.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  md = md.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  md = md.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
-  md = md.replace(/`(.+?)`/g, '<code>$1</code>');
-  md = md.split('\n\n').map(p => {
-    if (p.startsWith('<h') || p.startsWith('<pre>')) return p;
-    return `<p>${p.replace(/\n/g, '<br>')}</p>`;
-  }).join('\n');
-  return md;
+function renderPromptBlocks(blocks) {
+  if (!blocks || blocks.length === 0) {
+    return '<p class="prompt-empty">No prompts saved yet.</p>';
+  }
+
+  return blocks.map(block => {
+    const date = new Date(block.timestamp);
+    const formattedDate = date.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+
+    return `
+      <div class="prompt-block" data-block-id="${block.id}">
+        <div class="prompt-block__header">
+          <span class="prompt-block__timestamp">${formattedDate}</span>
+          <button class="prompt-block__delete" data-block-id="${block.id}" title="Delete this prompt">&times;</button>
+        </div>
+        <div class="prompt-block__content">${escapeHtml(block.content)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+async function deletePromptBlock(blockId) {
+  if (!currentPromptData.type || !currentVersion) return;
+
+  try {
+    Loading.show();
+    await API.deletePromptBlock(shotId, currentVersion, currentPromptData.type, blockId);
+
+    // Refresh shot data and re-render
+    shotData = await API.getShot(shotId);
+    renderCurrentVersion();
+
+    // Refresh the modal content
+    const result = await API.getVersionPrompt(shotId, currentVersion, currentPromptData.type);
+    if (result && result.blocks && result.blocks.length > 0) {
+      currentPromptData.blocks = result.blocks;
+      markdownContent.innerHTML = renderPromptBlocks(result.blocks);
+    } else {
+      closeMarkdownLightbox();
+    }
+
+    Toast.success('Prompt deleted');
+  } catch (err) {
+    console.error('Failed to delete prompt block:', err);
+    Toast.error(err.message || 'Failed to delete prompt');
+  } finally {
+    Loading.hide();
+  }
 }
 
 function selectVersion(version) {
@@ -517,9 +565,9 @@ async function previewPrompt(type) {
   try {
     Loading.show();
     const result = await API.getVersionPrompt(shotId, currentVersion, type);
-    if (result && result.content) {
+    if (result && result.blocks && result.blocks.length > 0) {
       const title = `${type === 'image' ? 'Image' : 'Video'} Prompt (${currentVersion})`;
-      openMarkdownLightbox(result.content, title);
+      openMarkdownLightbox(result.blocks, title, type);
     } else {
       Toast.error('No prompt found');
     }
@@ -692,6 +740,18 @@ function bindEvents() {
   videoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeVideoLightbox);
   markdownLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMarkdownLightbox);
   document.getElementById('close-markdown-lightbox')?.addEventListener('click', closeMarkdownLightbox);
+
+  // Prompt block delete buttons (event delegation)
+  markdownContent.addEventListener('click', (e) => {
+    const deleteBtn = e.target.closest('.prompt-block__delete');
+    if (deleteBtn) {
+      e.stopPropagation();
+      const blockId = deleteBtn.dataset.blockId;
+      if (blockId && confirm('Delete this prompt entry?')) {
+        deletePromptBlock(blockId);
+      }
+    }
+  });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

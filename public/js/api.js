@@ -274,7 +274,7 @@ const API = {
   },
 
   /**
-   * Get prompt from a specific version
+   * Get prompt from a specific version (returns content and parsed blocks)
    */
   async getVersionPrompt(id, version, type) {
     const response = await fetch(
@@ -283,6 +283,21 @@ const API = {
     if (!response.ok) {
       if (response.status === 404) return null;
       throw new Error('Failed to get prompt');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete a prompt block
+   */
+  async deletePromptBlock(id, version, type, blockId) {
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}/versions/${version}/prompt/${type}/block/${blockId}`,
+      { method: 'DELETE' }
+    );
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete prompt block');
     }
     return response.json();
   },
@@ -628,6 +643,22 @@ const API = {
   },
 
   /**
+   * Delete an image from a character
+   */
+  async deleteCharacterImage(id, imagePath) {
+    const response = await fetch(`/api/characters/${encodeURIComponent(id)}/images`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imagePath })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete image');
+    }
+    return response.json();
+  },
+
+  /**
    * Reorder characters
    */
   async reorderCharacters(ids) {
@@ -762,6 +793,22 @@ const API = {
     return response.json();
   },
 
+  /**
+   * Delete an image from a location
+   */
+  async deleteLocationImage(id, imagePath) {
+    const response = await fetch(`/api/locations/${encodeURIComponent(id)}/images`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imagePath })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete image');
+    }
+    return response.json();
+  },
+
   // ============ OBJECTS API ============
 
   /**
@@ -878,6 +925,22 @@ const API = {
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.error || 'Failed to upload files');
+    }
+    return response.json();
+  },
+
+  /**
+   * Delete an image from an object
+   */
+  async deleteObjectImage(id, imagePath) {
+    const response = await fetch(`/api/objects/${encodeURIComponent(id)}/images`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imagePath })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to delete image');
     }
     return response.json();
   },

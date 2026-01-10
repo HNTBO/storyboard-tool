@@ -10,13 +10,18 @@
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
 <body>
-  <header class="detail-header">
-    <a href="objects.html" class="detail-header__back">
-      <span>&larr;</span>
-      <span>Back to Objects</span>
-    </a>
-    <h1 class="detail-header__title" id="item-name" title="Click to edit name">Loading...</h1>
-    <input type="text" class="detail-header__title-input" id="item-name-input" style="display: none;">
+  <header class="header">
+    <nav class="header__nav main-nav">
+      <a href="objects.html" class="main-nav__link main-nav__link--back">
+        <span class="main-nav__back-arrow">&larr;</span>
+        Objects
+      </a>
+    </nav>
+    <div class="header__title-wrapper">
+      <h1 class="header__title header__title--editable" id="item-name" title="Click to edit name">Loading...</h1>
+      <input type="text" class="header__title-input" id="item-name-input" style="display: none;">
+    </div>
+    <div class="header__icons"></div>
   </header>
 
   <main class="detail-content">
@@ -28,28 +33,31 @@
         <div class="gallery" id="images-gallery">
           <p class="gallery__empty">No images yet. Drag & drop images here.</p>
         </div>
-        <div class="thumbnail-section" id="thumbnail-section" style="display: none;">
-          <p class="thumbnail-section__label">Double-click an image to set it as the card thumbnail</p>
-        </div>
       </section>
     </div>
 
     <!-- Right Column: Description -->
     <div class="detail-column">
-      <!-- Description Editor -->
+      <!-- Description Display/Editor -->
       <section class="detail-section">
-        <h2 class="detail-section__title">Description</h2>
-        <textarea class="editor" id="description-editor" placeholder="Loading description..." style="min-height: 400px;"></textarea>
-        <div class="editor-actions">
-          <span class="save-indicator" id="description-indicator"></span>
-          <button class="btn btn--secondary btn--small" id="save-description-btn">Save Description</button>
+        <div class="detail-section__header">
+          <h2 class="detail-section__title">Description</h2>
+          <button class="btn btn--secondary btn--small" id="edit-description-btn">Edit</button>
         </div>
-      </section>
-
-      <!-- Folder Info -->
-      <section class="detail-section">
-        <h2 class="detail-section__title">Folder Location</h2>
-        <p id="folder-path" style="font-family: monospace; font-size: 0.875rem; color: var(--text-muted); word-break: break-all;"></p>
+        <!-- View Mode -->
+        <div class="description-display" id="description-display">
+          <div class="description-display__content" id="description-content">
+            <p class="description-display__empty">No description yet. Click Edit to add one.</p>
+          </div>
+        </div>
+        <!-- Edit Mode (hidden by default) -->
+        <div class="description-edit" id="description-edit" style="display: none;">
+          <textarea class="editor" id="description-editor" placeholder="Write description in markdown..." style="min-height: 400px;"></textarea>
+          <div class="editor-actions">
+            <button class="btn btn--secondary btn--small" id="cancel-description-btn">Cancel</button>
+            <button class="btn btn--primary btn--small" id="save-description-btn">Save</button>
+          </div>
+        </div>
       </section>
     </div>
   </main>

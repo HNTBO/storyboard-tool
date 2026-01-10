@@ -913,18 +913,37 @@ async function migrateAllShotsToVersioned() {
 }
 
 /**
- * Create prompt file with frontmatter
+ * Create a timestamped prompt block
  */
-function createPromptContent(content, type, version, shotName) {
-  const frontmatter = `---
-created: ${new Date().toISOString()}
-type: ${type}
-version: ${parseInt(version.slice(1), 10)}
-shot: ${shotName}
----
+function createPromptBlock(content) {
+  const timestamp = new Date().toISOString();
+  const blockId = crypto.randomBytes(4).toString('hex');
+  return `<!-- block:${blockId} -->\n## ${timestamp}\n\n${content.trim()}\n\n<!-- /block:${blockId} -->\n`;
+}
 
-`;
-  return frontmatter + content;
+/**
+ * Parse prompt file into blocks
+ */
+function parsePromptBlocks(fileContent) {
+  const blockRegex = /<!-- block:([a-f0-9]+) -->\n## ([^\n]+)\n\n([\s\S]*?)\n\n<!-- \/block:\1 -->/g;
+  const blocks = [];
+  let match;
+  while ((match = blockRegex.exec(fileContent)) !== null) {
+    blocks.push({
+      id: match[1],
+      timestamp: match[2],
+      content: match[3].trim()
+    });
+  }
+  return blocks;
+}
+
+/**
+ * Remove a block by ID from prompt content
+ */
+function removePromptBlock(fileContent, blockId) {
+  const blockRegex = new RegExp(`<!-- block:${blockId} -->\\n## [^\\n]+\\n\\n[\\s\\S]*?\\n\\n<!-- \\/block:${blockId} -->\\n?`, 'g');
+  return fileContent.replace(blockRegex, '').trim();
 }
 
 /**
@@ -1914,7 +1933,7 @@ app.post('/api/shots/:id/versions', async (req, res) => {
   }
 });
 
-// POST /api/shots/:id/versions/:version/prompt/:type - Save prompt from clipboard
+// POST /api/shots/:id/versions/:version/prompt/:type - Save prompt from clipboard (appends with timestamp)
 app.post('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
   try {
     const { id, version, type } = req.params;
@@ -1945,12 +1964,24 @@ app.post('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
       return res.status(404).json({ error: 'Version not found' });
     }
 
-    // Create prompt file with frontmatter
-    const promptContent = createPromptContent(content, type, version, card.title);
     const filename = `${type}_prompt.md`;
-    await fs.writeFile(path.join(versionDir, filename), promptContent);
+    const promptPath = path.join(versionDir, filename);
 
-    console.log(`  Saved ${type} prompt for ${card.title} ${version}`);
+    // Create new timestamped block
+    const newBlock = createPromptBlock(content);
+
+    // Read existing content and append, or create new file
+    let existingContent = '';
+    try {
+      existingContent = await fs.readFile(promptPath, 'utf-8');
+    } catch {
+      // File doesn't exist, start fresh
+    }
+
+    const updatedContent = existingContent + newBlock;
+    await fs.writeFile(promptPath, updatedContent);
+
+    console.log(`  Appended ${type} prompt for ${card.title} ${version}`);
 
     res.json({ success: true, filename });
   } catch (err) {
@@ -1959,7 +1990,7 @@ app.post('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
   }
 });
 
-// GET /api/shots/:id/versions/:version/prompt/:type - Get prompt content
+// GET /api/shots/:id/versions/:version/prompt/:type - Get prompt content with parsed blocks
 app.get('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
   try {
     const { id, version, type } = req.params;
@@ -1981,13 +2012,64 @@ app.get('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
 
     try {
       const content = await fs.readFile(promptPath, 'utf-8');
-      res.json({ content });
+      const blocks = parsePromptBlocks(content);
+      res.json({ content, blocks });
     } catch {
       res.status(404).json({ error: 'Prompt not found' });
     }
   } catch (err) {
     console.error('Error getting prompt:', err);
     res.status(500).json({ error: 'Failed to get prompt' });
+  }
+});
+
+// DELETE /api/shots/:id/versions/:version/prompt/:type/block/:blockId - Delete a prompt block
+app.delete('/api/shots/:id/versions/:version/prompt/:type/block/:blockId', async (req, res) => {
+  try {
+    const { id, version, type, blockId } = req.params;
+
+    if (type !== 'image' && type !== 'video') {
+      return res.status(400).json({ error: 'Type must be "image" or "video"' });
+    }
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    const filename = `${type}_prompt.md`;
+    const promptPath = path.join(shotDir, version, filename);
+
+    try {
+      const content = await fs.readFile(promptPath, 'utf-8');
+      const updatedContent = removePromptBlock(content, blockId);
+
+      if (updatedContent === content) {
+        return res.status(404).json({ error: 'Block not found' });
+      }
+
+      // If no content left, delete the file
+      if (!updatedContent.trim()) {
+        await fs.unlink(promptPath);
+        console.log(`  Deleted ${type} prompt file for ${card.title} ${version}`);
+      } else {
+        await fs.writeFile(promptPath, updatedContent + '\n');
+        console.log(`  Removed block ${blockId} from ${type} prompt for ${card.title} ${version}`);
+      }
+
+      res.json({ success: true });
+    } catch (readErr) {
+      if (readErr.code === 'ENOENT') {
+        return res.status(404).json({ error: 'Prompt not found' });
+      }
+      throw readErr;
+    }
+  } catch (err) {
+    console.error('Error deleting prompt block:', err);
+    res.status(500).json({ error: 'Failed to delete prompt block' });
   }
 });
 
@@ -2750,6 +2832,50 @@ app.post('/api/characters/:id/upload/images', async (req, res) => {
   }
 });
 
+// DELETE /api/characters/:id/images - Delete an image from character
+app.delete('/api/characters/:id/images', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { imagePath } = req.body;
+
+    if (!imagePath) {
+      return res.status(400).json({ error: 'imagePath is required' });
+    }
+
+    const data = await readCharacters();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+
+    // Delete the actual file
+    const fullPath = path.join(getProjectDir(), imagePath);
+    try {
+      await fs.unlink(fullPath);
+      console.log(`  Deleted image: ${imagePath}`);
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        throw err;
+      }
+      console.log(`  Image already deleted: ${imagePath}`);
+    }
+
+    // If this was the thumbnail, clear it
+    if (item.thumbnailPath === imagePath) {
+      item.thumbnailPath = null;
+      item.updatedAt = new Date().toISOString();
+      await writeCharacters(data);
+      console.log(`  Cleared thumbnail for ${item.name}`);
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting character image:', err);
+    res.status(500).json({ error: 'Failed to delete image' });
+  }
+});
+
 // PUT /api/characters/reorder - Reorder characters
 app.put('/api/characters/reorder', async (req, res) => {
   try {
@@ -3098,7 +3224,49 @@ app.post('/api/locations/:id/upload/images', async (req, res) => {
   }
 });
 
+// DELETE /api/locations/:id/images - Delete an image from location
+app.delete('/api/locations/:id/images', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { imagePath } = req.body;
 
+    if (!imagePath) {
+      return res.status(400).json({ error: 'imagePath is required' });
+    }
+
+    const data = await readLocations();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+
+    // Delete the actual file
+    const fullPath = path.join(getProjectDir(), imagePath);
+    try {
+      await fs.unlink(fullPath);
+      console.log(`  Deleted image: ${imagePath}`);
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        throw err;
+      }
+      console.log(`  Image already deleted: ${imagePath}`);
+    }
+
+    // If this was the thumbnail, clear it
+    if (item.thumbnailPath === imagePath) {
+      item.thumbnailPath = null;
+      item.updatedAt = new Date().toISOString();
+      await writeLocations(data);
+      console.log(`  Cleared thumbnail for ${item.name}`);
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting location image:', err);
+    res.status(500).json({ error: 'Failed to delete image' });
+  }
+});
 
 // ============ OBJECTS ENDPOINTS ============
 
@@ -3408,6 +3576,50 @@ app.post('/api/objects/:id/upload/images', async (req, res) => {
   } catch (err) {
     console.error('Error preparing object upload:', err);
     res.status(500).json({ error: 'Failed to upload files' });
+  }
+});
+
+// DELETE /api/objects/:id/images - Delete an image from object
+app.delete('/api/objects/:id/images', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { imagePath } = req.body;
+
+    if (!imagePath) {
+      return res.status(400).json({ error: 'imagePath is required' });
+    }
+
+    const data = await readObjects();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Object not found' });
+    }
+
+    // Delete the actual file
+    const fullPath = path.join(getProjectDir(), imagePath);
+    try {
+      await fs.unlink(fullPath);
+      console.log(`  Deleted image: ${imagePath}`);
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        throw err;
+      }
+      console.log(`  Image already deleted: ${imagePath}`);
+    }
+
+    // If this was the thumbnail, clear it
+    if (item.thumbnailPath === imagePath) {
+      item.thumbnailPath = null;
+      item.updatedAt = new Date().toISOString();
+      await writeObjects(data);
+      console.log(`  Cleared thumbnail for ${item.name}`);
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Error deleting object image:', err);
+    res.status(500).json({ error: 'Failed to delete image' });
   }
 });
 
