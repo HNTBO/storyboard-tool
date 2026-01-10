@@ -2,16 +2,80 @@
   "name": "castlevania-storyboard",
   "version": "1.0.0",
   "description": "Visual storyboard canvas for AI-assisted music video production",
-  "main": "server.js",
+  "main": "electron/main.js",
   "scripts": {
     "start": "node -r dotenv/config server.js",
     "dev": "node -r dotenv/config --watch server.js",
-    "stop": "taskkill /F /IM node.exe /T"
+    "stop": "taskkill /F /IM node.exe /T",
+    "electron": "electron .",
+    "electron:dev": "cross-env NODE_ENV=development electron .",
+    "electron:build": "electron-builder",
+    "electron:build:win": "electron-builder --win",
+    "electron:build:mac": "electron-builder --mac",
+    "electron:build:linux": "electron-builder --linux"
   },
   "dependencies": {
     "@clerk/express": "^1.3.0",
     "dotenv": "^16.4.7",
     "express": "^4.18.2",
     "multer": "^2.0.2"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.storyboard.tool",
+    "productName": "Storyboard Tool",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "electron/**/*",
+      "public/**/*",
+      "server.js",
+      "middleware/**/*",
+      "package.json",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../Storyboard_Projects",
+        "to": "Storyboard_Projects",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "electron/icons/icon.ico"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "electron/icons/icon.icns",
+      "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "electron/icons",
+      "category": "Graphics"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   }
 }
