@@ -1182,7 +1182,8 @@ function renderShareList(shares) {
 
     // Revoke button
     item.querySelector('[data-action="revoke"]').addEventListener('click', async () => {
-      if (confirm('Revoke this share link? Anyone with this link will lose access.')) {
+      const confirmed = await Confirm.show('Anyone with this link will lose access.', 'Share Link');
+      if (confirmed) {
         try {
           await API.revokeShare(token);
           Toast.success('Link revoked');
@@ -1286,7 +1287,8 @@ function renderSnapshotList(snapshots) {
     item.querySelector('[data-action="restore"]').addEventListener('click', async (e) => {
       e.preventDefault();
       console.log(`[UI] Restoration requested for snapshot: ${id}`);
-      if (confirm('Restore this snapshot? Current storyboard will be replaced.')) {
+      const confirmed = await Confirm.show('Current storyboard will be replaced with this snapshot.', 'Snapshot');
+      if (confirmed) {
         try {
           Loading.show();
           await API.restoreSnapshot(id);
@@ -1310,7 +1312,8 @@ function renderSnapshotList(snapshots) {
     item.querySelector('[data-action="delete"]').addEventListener('click', async (e) => {
       e.preventDefault();
       console.log(`[UI] Deletion requested for snapshot: ${id}`);
-      if (confirm('Delete this snapshot? This cannot be undone.')) {
+      const confirmed = await Confirm.show('This snapshot will be permanently deleted.', 'Snapshot');
+      if (confirmed) {
         try {
           await API.deleteSnapshot(id);
           console.log(`[UI] Deletion successful`);

@@ -2421,6 +2421,11 @@ body.read-only-mode #video-prompt-buttons {
   background: rgba(255, 255, 255, 0.05);
 }
 
+/* Delete Confirmation Modal - higher z-index to appear above other modals */
+#delete-modal {
+  z-index: 2000;
+}
+
 /* Delete Modal Actions */
 .modal__actions {
   display: flex;

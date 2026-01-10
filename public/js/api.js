@@ -1138,3 +1138,83 @@ const Loading = {
     this.element.classList.remove('active');
   }
 };
+
+/**
+ * Custom confirm dialog to replace native confirm()
+ * Usage: const confirmed = await Confirm.show('Delete this item?', 'Item');
+ */
+const Confirm = {
+  modal: null,
+  typeEl: null,
+  messageEl: null,
+  confirmBtn: null,
+  cancelBtn: null,
+  resolvePromise: null,
+
+  init() {
+    this.modal = document.getElementById('delete-modal');
+    if (!this.modal) {
+      // Create modal if it doesn't exist
+      this.modal = document.createElement('div');
+      this.modal.id = 'delete-modal';
+      this.modal.className = 'modal';
+      this.modal.innerHTML = `
+        <div class="modal__backdrop"></div>
+        <div class="lightbox__container lightbox__container--text">
+          <div class="lightbox__text-content">
+            <h2>Delete <span id="delete-type">Item</span>?</h2>
+            <p id="delete-message">Are you sure you want to delete this item?</p>
+            <div class="modal__actions">
+              <button class="btn btn--secondary" id="cancel-delete-btn">Cancel</button>
+              <button class="btn btn--danger" id="confirm-delete-btn">Delete</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(this.modal);
+    }
+
+    this.typeEl = document.getElementById('delete-type');
+    this.messageEl = document.getElementById('delete-message');
+    this.confirmBtn = document.getElementById('confirm-delete-btn');
+    this.cancelBtn = document.getElementById('cancel-delete-btn');
+
+    // Bind events once
+    this.confirmBtn.addEventListener('click', () => this.resolve(true));
+    this.cancelBtn.addEventListener('click', () => this.resolve(false));
+    this.modal.querySelector('.modal__backdrop').addEventListener('click', () => this.resolve(false));
+
+    // Escape key to cancel
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.modal.classList.contains('active')) {
+        this.resolve(false);
+      }
+    });
+  },
+
+  resolve(result) {
+    if (this.resolvePromise) {
+      this.modal.classList.remove('active');
+      this.resolvePromise(result);
+      this.resolvePromise = null;
+    }
+  },
+
+  /**
+   * Show confirmation dialog
+   * @param {string} message - The confirmation message
+   * @param {string} itemType - Type of item being deleted (e.g., 'Image', 'Video', 'Share Link')
+   * @returns {Promise<boolean>} - Resolves to true if confirmed, false if cancelled
+   */
+  show(message, itemType = 'Item') {
+    if (!this.modal) this.init();
+
+    this.typeEl.textContent = itemType;
+    this.messageEl.textContent = message;
+    this.modal.classList.add('active');
+
+    return new Promise((resolve) => {
+      this.resolvePromise = resolve;
+    });
+  }
+};

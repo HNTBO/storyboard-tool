@@ -176,7 +176,8 @@ function toggleEditMode() {
  * Delete an image from the character
  */
 async function deleteImage(imagePath) {
-  if (!confirm('Delete this image?')) return;
+  const confirmed = await Confirm.show('Are you sure you want to delete this image?', 'Image');
+  if (!confirmed) return;
 
   try {
     Loading.show();

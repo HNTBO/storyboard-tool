@@ -831,13 +831,16 @@ function bindEvents() {
   document.getElementById('close-markdown-lightbox')?.addEventListener('click', closeMarkdownLightbox);
 
   // Prompt block delete buttons (event delegation)
-  markdownContent.addEventListener('click', (e) => {
+  markdownContent.addEventListener('click', async (e) => {
     const deleteBtn = e.target.closest('.prompt-block__delete');
     if (deleteBtn) {
       e.stopPropagation();
       const blockId = deleteBtn.dataset.blockId;
-      if (blockId && confirm('Delete this prompt entry?')) {
-        deletePromptBlock(blockId);
+      if (blockId) {
+        const confirmed = await Confirm.show('Are you sure you want to delete this prompt entry?', 'Prompt Entry');
+        if (confirmed) {
+          deletePromptBlock(blockId);
+        }
       }
     }
   });
