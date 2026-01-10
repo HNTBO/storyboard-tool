@@ -241,7 +241,7 @@ function renderImages(versionData) {
       <div class="gallery__item ${isSelected ? 'selected' : ''}"
            data-path="${imgPath}"
            data-type="image"
-           title="Click to view • Ctrl+Click to set as thumbnail">
+           title="Click to view • Ctrl+Click to set as thumbnail • Ctrl+drag to reorder">
         <img src="${getAssetPath(imgPath)}" alt="Shot image" loading="lazy">
         <button class="gallery__item-delete" data-path="${imgPath}" data-media="image" title="Delete image">&times;</button>
       </div>
@@ -256,7 +256,7 @@ function renderVideos(versionData) {
   }
 
   videosGallery.innerHTML = versionData.videos.map(vidPath => `
-    <div class="gallery__item" data-path="${vidPath}" data-type="video" title="Click to play">
+    <div class="gallery__item" data-path="${vidPath}" data-type="video" title="Click to play • Ctrl+drag to reorder">
       <video src="${getAssetPath(vidPath)}" preload="metadata"></video>
       <div class="gallery__item-overlay">▶</div>
       <button class="gallery__item-delete" data-path="${vidPath}" data-media="video" title="Delete video">🗑</button>
@@ -638,6 +638,92 @@ async function uploadVersionFiles(files, mediaType) {
   }
 }
 
+// Sortable instances
+let imagesSortable = null;
+let videosSortable = null;
+
+/**
+ * Initialize Sortable.js for image/video galleries with Ctrl+drag behavior
+ */
+function initGallerySortable(gallery, mediaType) {
+  return new Sortable(gallery, {
+    animation: 150,
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    filter: '.gallery__empty', // Don't drag empty message
+    onChoose: function(evt) {
+      // Check if Ctrl is held when starting to drag
+      this._ctrlHeld = evt.originalEvent && evt.originalEvent.ctrlKey;
+      if (this._ctrlHeld) {
+        console.log(`[Sortable] Started reordering ${mediaType} with Ctrl+drag`);
+      }
+    },
+    onMove: function() {
+      // Block movement if Ctrl wasn't held at start
+      if (!this._ctrlHeld) {
+        return false;
+      }
+    },
+    onEnd: async function(evt) {
+      // Only save if Ctrl was held (actual reorder intended)
+      if (this._ctrlHeld && evt.oldIndex !== evt.newIndex) {
+        await handleGalleryReorder(gallery, mediaType);
+      }
+    }
+  });
+}
+
+/**
+ * Handle reordering of gallery items
+ */
+async function handleGalleryReorder(gallery, mediaType) {
+  if (!currentVersion) return;
+
+  // Get new order from DOM
+  const items = gallery.querySelectorAll('.gallery__item');
+  const filenames = Array.from(items).map(item => {
+    const fullPath = item.dataset.path;
+    // Extract just the filename from path like "shots/folder/v01/images/file.png"
+    return fullPath.split('/').pop();
+  });
+
+  console.log(`[Sortable] New ${mediaType} order:`, filenames);
+
+  try {
+    Loading.show();
+    await API.reorderVersionMedia(shotId, currentVersion, mediaType, filenames);
+    Toast.success(`${mediaType === 'images' ? 'Images' : 'Videos'} reordered`);
+  } catch (err) {
+    console.error('Failed to save order:', err);
+    Toast.error('Failed to save order');
+    // Re-render to restore original order
+    shotData = await API.getShot(shotId);
+    renderCurrentVersion();
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Re-initialize Sortable after gallery re-render
+ */
+function reinitSortables() {
+  if (imagesSortable) {
+    imagesSortable.destroy();
+    imagesSortable = null;
+  }
+  if (videosSortable) {
+    videosSortable.destroy();
+    videosSortable = null;
+  }
+
+  // Only init if not in read-only mode
+  if (!shareToken) {
+    imagesSortable = initGallerySortable(imagesGallery, 'images');
+    videosSortable = initGallerySortable(videosGallery, 'videos');
+  }
+}
+
 function bindEvents() {
   if (shareToken) {
     bindReadOnlyEvents();
@@ -646,6 +732,9 @@ function bindEvents() {
 
   setupDragDrop(imagesGallery, 'images');
   setupDragDrop(videosGallery, 'videos');
+
+  // Initialize Sortable for reordering with Ctrl+drag
+  reinitSortables();
 
   shotStatus.addEventListener('click', cycleStatus);
 

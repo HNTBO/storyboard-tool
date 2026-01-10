@@ -6,6 +6,9 @@
 let characterData = null;
 let characterId = null;
 
+// Sortable instance
+let imagesSortable = null;
+
 // DOM Elements
 const itemName = document.getElementById('item-name');
 const itemNameInput = document.getElementById('item-name-input');
@@ -75,7 +78,7 @@ function renderImages() {
   imagesGallery.innerHTML = characterData.images.map(imgPath => {
     const isSelected = characterData.thumbnailPath === imgPath;
     return `
-      <div class="gallery__item ${isSelected ? 'selected' : ''}" data-path="${imgPath}" title="Double-click to set as thumbnail">
+      <div class="gallery__item ${isSelected ? 'selected' : ''}" data-path="${imgPath}" title="Double-click to set as thumbnail. Ctrl+drag to reorder.">
         <img src="/${imgPath}" alt="Character image" loading="lazy">
         <button class="gallery__item-delete" title="Delete image">&times;</button>
       </div>
@@ -377,6 +380,76 @@ async function uploadFiles(files) {
 function rebindImageEvents() {
   // Events are bound in bindEvents() via event delegation on the gallery container
   // No need to rebind since we use event delegation
+  // Re-initialize sortable after gallery re-render
+  reinitSortable();
+}
+
+/**
+ * Initialize Sortable.js for image gallery with Ctrl+drag behavior
+ */
+function initGallerySortable() {
+  return new Sortable(imagesGallery, {
+    animation: 150,
+    ghostClass: 'sortable-ghost',
+    chosenClass: 'sortable-chosen',
+    filter: '.gallery__empty',
+    onChoose: function(evt) {
+      // Track if Ctrl was held when drag started
+      this._ctrlHeld = evt.originalEvent && evt.originalEvent.ctrlKey;
+      if (this._ctrlHeld) {
+        console.log('[Sortable] Started reordering images with Ctrl+drag');
+      }
+    },
+    onMove: function() {
+      // Only allow movement if Ctrl was held at start
+      if (!this._ctrlHeld) {
+        return false;
+      }
+    },
+    onEnd: async function(evt) {
+      if (this._ctrlHeld && evt.oldIndex !== evt.newIndex) {
+        await handleGalleryReorder();
+      }
+    }
+  });
+}
+
+/**
+ * Handle gallery reorder - save new order to server
+ */
+async function handleGalleryReorder() {
+  const items = imagesGallery.querySelectorAll('.gallery__item');
+  const filenames = Array.from(items).map(item => {
+    const fullPath = item.dataset.path;
+    return fullPath.split('/').pop();
+  });
+
+  console.log('[Sortable] New image order:', filenames);
+
+  try {
+    Loading.show();
+    await API.reorderCharacterImages(characterId, filenames);
+    Toast.success('Images reordered');
+  } catch (err) {
+    console.error('Failed to save order:', err);
+    Toast.error('Failed to save order');
+    // Refresh to restore original order
+    characterData = await API.getCharacter(characterId);
+    renderImages();
+  } finally {
+    Loading.hide();
+  }
+}
+
+/**
+ * Re-initialize sortable after gallery re-render
+ */
+function reinitSortable() {
+  if (imagesSortable) {
+    imagesSortable.destroy();
+    imagesSortable = null;
+  }
+  imagesSortable = initGallerySortable();
 }
 
 /**
@@ -385,6 +458,9 @@ function rebindImageEvents() {
 function bindEvents() {
   // Setup drag and drop
   setupDragDrop();
+
+  // Initialize sortable for Ctrl+drag reordering
+  reinitSortable();
 
   // Description edit/save/cancel
   editDescriptionBtn.addEventListener('click', toggleEditMode);

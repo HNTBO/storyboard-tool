@@ -693,6 +693,43 @@ async function getFilesInDir(dir, extensions) {
   }
 }
 
+// Helper: Get files in directory, ordered by order.json if it exists
+async function getOrderedFilesInDir(dir, extensions) {
+  const files = await getFilesInDir(dir, extensions);
+  if (files.length === 0) return [];
+
+  try {
+    const orderPath = path.join(dir, 'order.json');
+    const orderData = JSON.parse(await fs.readFile(orderPath, 'utf-8'));
+
+    // Sort files according to order.json, putting unknown files at the end
+    const orderedFiles = [];
+    for (const filename of orderData) {
+      if (files.includes(filename)) {
+        orderedFiles.push(filename);
+      }
+    }
+    // Add any files not in order.json
+    for (const file of files) {
+      if (!orderedFiles.includes(file)) {
+        orderedFiles.push(file);
+      }
+    }
+    return orderedFiles;
+  } catch {
+    // No order.json, return files in filesystem order
+    return files;
+  }
+}
+
+// Helper: Save file order to order.json
+async function saveFileOrder(dir, filenames) {
+  // Ensure directory exists before writing
+  await fs.mkdir(dir, { recursive: true });
+  const orderPath = path.join(dir, 'order.json');
+  await fs.writeFile(orderPath, JSON.stringify(filenames, null, 2));
+}
+
 // ============ VERSION HELPERS ============
 
 const MARKDOWN_EXTENSIONS = ['.md'];
@@ -767,9 +804,10 @@ async function getVersionData(shotDir, version, shotFolderName) {
   const versionDir = path.join(shotDir, version);
   const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
   const videoExtensions = ['.mp4', '.webm', '.mov'];
-  
-  const images = await getFilesInDir(path.join(versionDir, 'images'), imageExtensions);
-  const videos = await getFilesInDir(path.join(versionDir, 'videos'), videoExtensions);
+
+  // Use ordered retrieval to respect order.json if it exists
+  const images = await getOrderedFilesInDir(path.join(versionDir, 'images'), imageExtensions);
+  const videos = await getOrderedFilesInDir(path.join(versionDir, 'videos'), videoExtensions);
   
   // Check for prompt files
   let imagePrompt = null;
@@ -2210,6 +2248,53 @@ app.delete('/api/shots/:id/versions/:version/media/:type', async (req, res) => {
   }
 });
 
+// PUT /api/shots/:id/versions/:version/reorder/:mediaType - Reorder images or videos in a version
+app.put('/api/shots/:id/versions/:version/reorder/:mediaType', async (req, res) => {
+  try {
+    const { id, version, mediaType } = req.params;
+    const { filenames } = req.body;
+
+    if (mediaType !== 'images' && mediaType !== 'videos') {
+      return res.status(400).json({ error: 'mediaType must be "images" or "videos"' });
+    }
+
+    if (!Array.isArray(filenames)) {
+      return res.status(400).json({ error: 'filenames must be an array' });
+    }
+
+    const storyboard = await readStoryboard();
+    const card = storyboard.cards.find(c => c.id === id);
+
+    if (!card) {
+      return res.status(404).json({ error: 'Shot not found' });
+    }
+
+    const shotDir = getFolderPath(card);
+    const mediaDir = path.join(shotDir, version, mediaType);
+
+    // Verify all filenames exist
+    const existingFiles = await getFilesInDir(mediaDir,
+      mediaType === 'images'
+        ? ['.png', '.jpg', '.jpeg', '.webp', '.gif']
+        : ['.mp4', '.webm', '.mov']
+    );
+
+    const invalidFiles = filenames.filter(f => !existingFiles.includes(f));
+    if (invalidFiles.length > 0) {
+      return res.status(400).json({ error: `Invalid filenames: ${invalidFiles.join(', ')}` });
+    }
+
+    // Save the order
+    await saveFileOrder(mediaDir, filenames);
+    console.log(`  Reordered ${mediaType} in ${card.title} ${version}: ${filenames.length} files`);
+
+    res.json({ success: true, filenames });
+  } catch (err) {
+    console.error('Error reordering media:', err);
+    res.status(500).json({ error: 'Failed to reorder media' });
+  }
+});
+
 // PUT /api/shots/:id/notes - Update notes.md (at shot root)
 app.put('/api/shots/:id/notes', async (req, res) => {
   try {
@@ -2639,7 +2724,7 @@ app.get('/api/characters/:id', async (req, res) => {
 
     const charDir = path.join(getCharactersDir(), item.folderName);
     const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const images = await getFilesInDir(path.join(charDir, 'images'), imageExtensions);
+    const images = await getOrderedFilesInDir(path.join(charDir, 'images'), imageExtensions);
 
     // Read description
     let description = '';
@@ -2876,6 +2961,42 @@ app.delete('/api/characters/:id/images', async (req, res) => {
   }
 });
 
+// PUT /api/characters/:id/reorder-images - Reorder images within a character
+app.put('/api/characters/:id/reorder-images', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { filenames } = req.body;
+
+    if (!Array.isArray(filenames)) {
+      return res.status(400).json({ error: 'filenames must be an array' });
+    }
+
+    const data = await readCharacters();
+    const item = data.items.find(c => c.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Character not found' });
+    }
+
+    const imagesDir = path.join(getCharactersDir(), item.folderName, 'images');
+    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const existingFiles = await getFilesInDir(imagesDir, imageExtensions);
+
+    const invalidFiles = filenames.filter(f => !existingFiles.includes(f));
+    if (invalidFiles.length > 0) {
+      return res.status(400).json({ error: `Invalid filenames: ${invalidFiles.join(', ')}` });
+    }
+
+    await saveFileOrder(imagesDir, filenames);
+    console.log(`  Reordered images for character ${item.name}: ${filenames.length} files`);
+
+    res.json({ success: true, filenames });
+  } catch (err) {
+    console.error('Error reordering character images:', err);
+    res.status(500).json({ error: 'Failed to reorder images' });
+  }
+});
+
 // PUT /api/characters/reorder - Reorder characters
 app.put('/api/characters/reorder', async (req, res) => {
   try {
@@ -3032,7 +3153,7 @@ app.get('/api/locations/:id', async (req, res) => {
 
     const locDir = path.join(getLocationsDir(), item.folderName);
     const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const images = await getFilesInDir(path.join(locDir, 'images'), imageExtensions);
+    const images = await getOrderedFilesInDir(path.join(locDir, 'images'), imageExtensions);
 
     // Read description
     let description = '';
@@ -3268,6 +3389,42 @@ app.delete('/api/locations/:id/images', async (req, res) => {
   }
 });
 
+// PUT /api/locations/:id/reorder-images - Reorder images within a location
+app.put('/api/locations/:id/reorder-images', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { filenames } = req.body;
+
+    if (!Array.isArray(filenames)) {
+      return res.status(400).json({ error: 'filenames must be an array' });
+    }
+
+    const data = await readLocations();
+    const item = data.items.find(l => l.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Location not found' });
+    }
+
+    const imagesDir = path.join(getLocationsDir(), item.folderName, 'images');
+    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const existingFiles = await getFilesInDir(imagesDir, imageExtensions);
+
+    const invalidFiles = filenames.filter(f => !existingFiles.includes(f));
+    if (invalidFiles.length > 0) {
+      return res.status(400).json({ error: `Invalid filenames: ${invalidFiles.join(', ')}` });
+    }
+
+    await saveFileOrder(imagesDir, filenames);
+    console.log(`  Reordered images for location ${item.name}: ${filenames.length} files`);
+
+    res.json({ success: true, filenames });
+  } catch (err) {
+    console.error('Error reordering location images:', err);
+    res.status(500).json({ error: 'Failed to reorder images' });
+  }
+});
+
 // ============ OBJECTS ENDPOINTS ============
 
 // GET /api/objects - List all objects
@@ -3387,7 +3544,7 @@ app.get('/api/objects/:id', async (req, res) => {
 
     const objDir = path.join(getObjectsDir(), item.folderName);
     const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const images = await getFilesInDir(path.join(objDir, 'images'), imageExtensions);
+    const images = await getOrderedFilesInDir(path.join(objDir, 'images'), imageExtensions);
 
     // Read description
     let description = '';
@@ -3620,6 +3777,42 @@ app.delete('/api/objects/:id/images', async (req, res) => {
   } catch (err) {
     console.error('Error deleting object image:', err);
     res.status(500).json({ error: 'Failed to delete image' });
+  }
+});
+
+// PUT /api/objects/:id/reorder-images - Reorder images within an object
+app.put('/api/objects/:id/reorder-images', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { filenames } = req.body;
+
+    if (!Array.isArray(filenames)) {
+      return res.status(400).json({ error: 'filenames must be an array' });
+    }
+
+    const data = await readObjects();
+    const item = data.items.find(o => o.id === id);
+
+    if (!item) {
+      return res.status(404).json({ error: 'Object not found' });
+    }
+
+    const imagesDir = path.join(getObjectsDir(), item.folderName, 'images');
+    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+    const existingFiles = await getFilesInDir(imagesDir, imageExtensions);
+
+    const invalidFiles = filenames.filter(f => !existingFiles.includes(f));
+    if (invalidFiles.length > 0) {
+      return res.status(400).json({ error: `Invalid filenames: ${invalidFiles.join(', ')}` });
+    }
+
+    await saveFileOrder(imagesDir, filenames);
+    console.log(`  Reordered images for object ${item.name}: ${filenames.length} files`);
+
+    res.json({ success: true, filenames });
+  } catch (err) {
+    console.error('Error reordering object images:', err);
+    res.status(500).json({ error: 'Failed to reorder images' });
   }
 });
 

@@ -205,6 +205,34 @@ textarea {
   height: 20px;
 }
 
+/* Clerk User Button Integration */
+#clerk-user-button {
+  display: flex;
+  align-items: center;
+  margin-left: var(--spacing-xs);
+}
+
+#clerk-user-button .cl-userButtonBox {
+  width: 32px;
+  height: 32px;
+}
+
+#clerk-user-button .cl-userButtonTrigger {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  transition: all 0.15s ease;
+}
+
+#clerk-user-button .cl-userButtonTrigger:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#clerk-user-button .cl-avatarBox {
+  width: 24px;
+  height: 24px;
+}
+
 /* ============================================
    MAIN NAVIGATION TABS
    ============================================ */
@@ -1056,6 +1084,13 @@ body.ctrl-held .card:active {
 }
 
 .detail-header__settings {
+  position: absolute;
+  right: calc(var(--spacing-xl) + 44px); /* Leave room for user button */
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.detail-header--inline #clerk-user-button {
   position: absolute;
   right: var(--spacing-xl);
   top: 50%;

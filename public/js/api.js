@@ -360,6 +360,25 @@ const API = {
     return response.json();
   },
 
+  /**
+   * Reorder media files in a version
+   */
+  async reorderVersionMedia(id, version, mediaType, filenames) {
+    const response = await fetch(
+      `/api/shots/${encodeURIComponent(id)}/versions/${version}/reorder/${mediaType}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filenames })
+      }
+    );
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to reorder media');
+    }
+    return response.json();
+  },
+
   // ============ SHARE ENDPOINTS ============
 
   /**
@@ -673,6 +692,22 @@ const API = {
     return response.json();
   },
 
+  /**
+   * Reorder images within a character
+   */
+  async reorderCharacterImages(id, filenames) {
+    const response = await fetch(`/api/characters/${encodeURIComponent(id)}/reorder-images`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filenames })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to reorder images');
+    }
+    return response.json();
+  },
+
   // ============ LOCATIONS ENDPOINTS ============
 
   /**
@@ -809,6 +844,22 @@ const API = {
     return response.json();
   },
 
+  /**
+   * Reorder images within a location
+   */
+  async reorderLocationImages(id, filenames) {
+    const response = await fetch(`/api/locations/${encodeURIComponent(id)}/reorder-images`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filenames })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to reorder images');
+    }
+    return response.json();
+  },
+
   // ============ OBJECTS API ============
 
   /**
@@ -941,6 +992,22 @@ const API = {
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.error || 'Failed to delete image');
+    }
+    return response.json();
+  },
+
+  /**
+   * Reorder images within an object
+   */
+  async reorderObjectImages(id, filenames) {
+    const response = await fetch(`/api/objects/${encodeURIComponent(id)}/reorder-images`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filenames })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to reorder images');
     }
     return response.json();
   },
