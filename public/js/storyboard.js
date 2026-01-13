@@ -549,18 +549,30 @@ function createCardElement(card, position) {
     el.dataset.folderName = card.folderName;
   }
 
-  // Determine thumbnail
+  // Determine thumbnail with object-position for reposition
   let thumbnailHtml = '';
   if (card.thumbnailPath) {
-    thumbnailHtml = `<img class="card__thumbnail" src="${getAssetPath(card.thumbnailPath)}" alt="${card.title}" loading="lazy">`;
+    const offsetY = card.thumbnailOffsetY ?? 50; // Default to 50% (centered)
+    thumbnailHtml = `<img class="card__thumbnail" src="${getAssetPath(card.thumbnailPath)}" alt="${card.title}" loading="lazy" style="object-position: center ${offsetY}%;">`;
   }
 
   // Status label
   const statusLabel = card.status.replace('-', ' ');
 
+  // Reposition overlay (only shown when there's a thumbnail, controlled by CSS)
+  const repositionOverlay = `
+    <div class="card__reposition-overlay">
+      <button class="card__reposition-btn" data-action="reposition" title="Adjust thumbnail position">
+        ↕ Reposition
+      </button>
+    </div>
+    <span class="card__reposition-hint">Drag to reposition • Click outside to save</span>
+  `;
+
   el.innerHTML = `
     <div class="card__image-area">
       ${thumbnailHtml}
+      ${repositionOverlay}
       <span class="card__status card__status--${card.status}" data-action="cycle-status" title="Click to change status">
         ${statusLabel}
       </span>
@@ -618,6 +630,15 @@ function createCardElement(card, position) {
     e.stopPropagation();
     openDeleteModal(card.id, card.title);
   });
+
+  // Reposition button - enter reposition mode
+  const repositionBtn = el.querySelector('[data-action="reposition"]');
+  if (repositionBtn) {
+    repositionBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      startRepositionMode(card.id, el);
+    });
+  }
 
   return el;
 }
@@ -752,7 +773,7 @@ async function removeSlotAtPosition(position) {
 }
 
 /**
- * Initialize SortableJS
+ * Initialize SortableJS for drag-and-drop reordering
  */
 function initSortable() {
   if (sortableInstance) {
@@ -763,24 +784,8 @@ function initSortable() {
     animation: 150,
     ghostClass: 'sortable-ghost',
     chosenClass: 'sortable-chosen',
-    filter: '.card--add-new', // Only exclude the "+" add slot card from dragging
-    // Only allow reordering when Ctrl is held (prevents accidental reorder, improves mobile, allows file drops)
-    onChoose: function(evt) {
-      // Check if Ctrl is held when starting to drag
-      this._ctrlHeld = evt.originalEvent && evt.originalEvent.ctrlKey;
-    },
-    onMove: function() {
-      // Block movement if Ctrl wasn't held at start
-      if (!this._ctrlHeld) {
-        return false;
-      }
-    },
-    onEnd: function(evt) {
-      // Only save if Ctrl was held (actual reorder intended)
-      if (this._ctrlHeld) {
-        handleDragEnd(evt);
-      }
-    }
+    filter: '.card--add-new, .card--empty',
+    onEnd: handleDragEnd
   });
 }
 
@@ -917,6 +922,151 @@ async function cycleStatus(cardId) {
     console.error('Failed to update status:', err);
     Toast.error('Failed to update status');
   }
+}
+
+// ============ THUMBNAIL REPOSITIONING ============
+
+let repositioningCardId = null;
+let repositionStartY = 0;
+let repositionStartOffset = 50;
+
+/**
+ * Start reposition mode for a card's thumbnail
+ */
+function startRepositionMode(cardId, cardEl) {
+  if (repositioningCardId) {
+    exitRepositionMode();
+  }
+
+  const card = storyboardData.cards.find(c => c.id === cardId);
+  if (!card || !card.thumbnailPath) return;
+
+  repositioningCardId = cardId;
+  repositionStartOffset = card.thumbnailOffsetY ?? 50;
+  
+  cardEl.classList.add('card--repositioning');
+  
+  const thumbnail = cardEl.querySelector('.card__thumbnail');
+  const imageArea = cardEl.querySelector('.card__image-area');
+  
+  if (!thumbnail || !imageArea) return;
+
+  // Mouse handlers for dragging
+  const handleMouseDown = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    repositionStartY = e.clientY;
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
+  };
+
+  const handleMouseMove = (e) => {
+    const deltaY = e.clientY - repositionStartY;
+    const imageHeight = imageArea.offsetHeight;
+    
+    // Convert pixel delta to percentage (inverted: drag down = show top of image)
+    const deltaPercent = (deltaY / imageHeight) * 100;
+    let newOffset = repositionStartOffset + deltaPercent;
+    
+    // Clamp between 0 and 100
+    newOffset = Math.max(0, Math.min(100, newOffset));
+    
+    // Apply live preview
+    thumbnail.style.objectPosition = `center ${newOffset}%`;
+    
+    // Store for saving
+    thumbnail.dataset.pendingOffset = newOffset;
+  };
+
+  const handleMouseUp = async (e) => {
+    document.removeEventListener('mousemove', handleMouseMove);
+    document.removeEventListener('mouseup', handleMouseUp);
+    
+    const pendingOffset = parseFloat(thumbnail.dataset.pendingOffset);
+    if (!isNaN(pendingOffset) && pendingOffset !== repositionStartOffset) {
+      await saveThumbnailOffset(cardId, pendingOffset);
+    }
+  };
+
+  // Attach handlers
+  thumbnail.addEventListener('mousedown', handleMouseDown);
+  thumbnail._repositionMouseDown = handleMouseDown; // Store reference for cleanup
+
+  // Click outside to exit
+  const handleClickOutside = (e) => {
+    if (!cardEl.contains(e.target)) {
+      exitRepositionMode();
+      document.removeEventListener('click', handleClickOutside, true);
+    }
+  };
+  
+  // Escape key to cancel
+  const handleEscape = (e) => {
+    if (e.key === 'Escape') {
+      // Reset to original offset
+      thumbnail.style.objectPosition = `center ${repositionStartOffset}%`;
+      exitRepositionMode();
+      document.removeEventListener('keydown', handleEscape);
+    }
+  };
+
+  // Delay click handler to avoid immediate trigger
+  setTimeout(() => {
+    document.addEventListener('click', handleClickOutside, true);
+  }, 100);
+  document.addEventListener('keydown', handleEscape);
+  
+  // Store cleanup references
+  cardEl._repositionCleanup = () => {
+    if (thumbnail._repositionMouseDown) {
+      thumbnail.removeEventListener('mousedown', thumbnail._repositionMouseDown);
+      delete thumbnail._repositionMouseDown;
+    }
+    document.removeEventListener('click', handleClickOutside, true);
+    document.removeEventListener('keydown', handleEscape);
+    document.removeEventListener('mousemove', handleMouseMove);
+    document.removeEventListener('mouseup', handleMouseUp);
+  };
+}
+
+/**
+ * Exit reposition mode
+ */
+function exitRepositionMode() {
+  if (!repositioningCardId) return;
+  
+  const cardEl = document.querySelector(`.card[data-id="${repositioningCardId}"]`);
+  if (cardEl) {
+    cardEl.classList.remove('card--repositioning');
+    if (cardEl._repositionCleanup) {
+      cardEl._repositionCleanup();
+      delete cardEl._repositionCleanup;
+    }
+  }
+  
+  repositioningCardId = null;
+}
+
+/**
+ * Save thumbnail offset to server
+ */
+async function saveThumbnailOffset(cardId, offsetY) {
+  const card = storyboardData.cards.find(c => c.id === cardId);
+  if (!card) return;
+
+  // Round to 1 decimal place
+  const roundedOffset = Math.round(offsetY * 10) / 10;
+  card.thumbnailOffsetY = roundedOffset;
+
+  try {
+    await API.saveStoryboard(storyboardData);
+    Toast.success('Position saved');
+  } catch (err) {
+    console.error('Failed to save thumbnail position:', err);
+    Toast.error('Failed to save position');
+  }
+  
+  exitRepositionMode();
 }
 
 /**

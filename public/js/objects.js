@@ -185,7 +185,7 @@ function renderGrid() {
 }
 
 /**
- * Initialize Sortable.js for drag and drop reordering
+ * Initialize Sortable.js for drag-and-drop reordering
  */
 function initSortable() {
   if (sortableInstance) {
@@ -536,6 +536,10 @@ function bindEvents() {
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    // Toggle ctrl-held class for cursor feedback (Ctrl+drag to reorder)
+    if (e.key === 'Control') {
+      document.body.classList.add('ctrl-held');
+    }
     // Ctrl+, to open settings
     if ((e.ctrlKey || e.metaKey) && e.key === ',') {
       e.preventDefault();
@@ -547,6 +551,17 @@ function bindEvents() {
       newProjectModal.classList.remove('active');
       closeSettingsModal();
     }
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Control') {
+      document.body.classList.remove('ctrl-held');
+    }
+  });
+
+  // Also remove ctrl-held when window loses focus
+  window.addEventListener('blur', () => {
+    document.body.classList.remove('ctrl-held');
   });
 }
 
