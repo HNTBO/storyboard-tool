@@ -1053,7 +1053,8 @@ async function syncFoldersWithStoryboard(storyboardData) {
         }
       } else {
         console.warn(`[Sync] Folder for ID ${card.id} ("${card.title}") not found on disk.`);
-        card.folderName = expectedName; // Prepare it anyway
+        // Don't update folderName - keep existing value to avoid orphaning data
+        // The folder might exist under a different name that couldn't be matched
       }
     }
 
@@ -1952,6 +1953,14 @@ app.post('/api/shots/:id/versions', async (req, res) => {
     }
 
     const shotDir = getFolderPath(card);
+
+    // Verify shot folder exists before creating version
+    try {
+      await fs.access(shotDir);
+    } catch {
+      return res.status(404).json({ error: 'Shot folder not found. The shot may need to be recreated.' });
+    }
+
     const newVersion = await getNextVersionNumber(shotDir);
     const versionDir = path.join(shotDir, newVersion);
 
