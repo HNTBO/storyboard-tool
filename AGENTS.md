@@ -32,6 +32,12 @@ bd sync               # Sync with git
 6. **Verify** - All changes committed AND pushed
 7. **Hand off** - Provide context for next session
 
+## UX Consistency Rules
+
+- **Card Behavior**: Feature parity is required across all card-based views (Storyboard, Characters, Locations, Objects).
+  - Example: If drag-to-reposition works on the Storyboard page, it MUST also work on Characters, Locations, and Objects pages.
+  - Do not implement a feature for one entity type without planning its rollout to others.
+
 **CRITICAL RULES:**
 - Work is NOT complete until `git push` succeeds
 - NEVER stop before pushing - that leaves work stranded locally
