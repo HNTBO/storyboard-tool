@@ -222,7 +222,7 @@ const API = {
    */
   async uploadFiles(id, type, files) {
     const formData = new FormData();
-    for (const file of files) {
+    for (const file of [...files].reverse()) {
       formData.append('files', file);
     }
 
@@ -307,7 +307,7 @@ const API = {
    */
   async uploadVersionFiles(id, version, mediaType, files) {
     const formData = new FormData();
-    for (const file of files) {
+    for (const file of [...files].reverse()) {
       formData.append('files', file);
     }
 
@@ -645,7 +645,7 @@ const API = {
    */
   async uploadCharacterImages(id, files) {
     const formData = new FormData();
-    for (const file of files) {
+    for (const file of [...files].reverse()) {
       formData.append('files', file);
     }
 
@@ -812,7 +812,7 @@ const API = {
    */
   async uploadLocationImages(id, files) {
     const formData = new FormData();
-    for (const file of files) {
+    for (const file of [...files].reverse()) {
       formData.append('files', file);
     }
 
@@ -964,7 +964,7 @@ const API = {
    */
   async uploadObjectImages(id, files) {
     const formData = new FormData();
-    for (const file of files) {
+    for (const file of [...files].reverse()) {
       formData.append('files', file);
     }
 

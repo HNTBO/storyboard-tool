@@ -1887,48 +1887,6 @@ app.post('/api/shots', async (req, res) => {
     await fs.mkdir(path.join(folderPath, 'v01', 'images'), { recursive: true });
     await fs.mkdir(path.join(folderPath, 'v01', 'videos'), { recursive: true });
 
-    // Create template prompts.md
-    const promptsContent = `# ${title}
-
-## Image Prompt
-
-[Describe the visual for static image generation]
-
-## Video Prompt
-
-[Describe motion, camera movement, and action for video generation]
-
-## Style Keywords
-
-gothic horror, dark oil painting, monochrome chiaroscuro, haunting realism, cathedral lighting, ruined divinity, mist and decay, sacred gloom, dramatic brush texture, black-and-white cinematic composition, painterly realism
-
-## Prompt History
-
-- v1: [initial prompt]
-`;
-
-    // Create template notes.md
-    const notesContent = `# ${title} - Notes
-
-## Concept
-
-[What is this shot about? What moment in the song?]
-
-## Lyrics Reference
-
-[Relevant lyrics from the song]
-
-## Artist Intentions
-
-[Visual ideas from Charles for this moment]
-
-## Process Notes
-
-[Document iterations, decisions, and learnings]
-`;
-
-    await fs.writeFile(path.join(folderPath, 'prompts.md'), promptsContent);
-    await fs.writeFile(path.join(folderPath, 'notes.md'), notesContent);
 
     const newCard = {
       id,  // 8-char stable ID
@@ -2087,7 +2045,7 @@ app.post('/api/shots/:id/versions/:version/prompt/:type', async (req, res) => {
       // File doesn't exist, start fresh
     }
 
-    const updatedContent = existingContent + newBlock;
+    const updatedContent = newBlock + existingContent;
     await fs.writeFile(promptPath, updatedContent);
 
     console.log(`  Appended ${type} prompt for ${card.title} ${version}`);

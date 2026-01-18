@@ -860,6 +860,16 @@ function bindEvents() {
       navigateToShot(nextShotBtn.dataset.shotId);
     }
   });
+
+  // Double-click background to return to grid
+  document.querySelector('.detail-main').addEventListener('dblclick', (e) => {
+    // Only trigger on background clicks (not on interactive elements)
+    const interactive = e.target.closest('button, a, input, textarea, .gallery__item, .version-btn, .card__status');
+    if (!interactive) {
+      const url = shareToken ? `/share/${shareToken}` : 'storyboard.html';
+      window.location.href = url;
+    }
+  });
 }
 
 function bindReadOnlyEvents() {
@@ -901,6 +911,7 @@ function bindReadOnlyEvents() {
     if (e.key === 'ArrowRight') navigateToShot(nextShotBtn.dataset.shotId);
   });
 }
+// Double-click background to return to grid  document.querySelector(".detail-main").addEventListener("dblclick", (e) => {    // Only trigger on background clicks (not on interactive elements)    const interactive = e.target.closest("button, a, input, textarea, .gallery__item, .version-btn, .card__status");    if (!interactive) {      const url = shareToken ? `/share/${shareToken}` : "storyboard.html";      window.location.href = url;    }  });
 
 // ============ SETTINGS MODAL ============
 
