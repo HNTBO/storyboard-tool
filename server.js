@@ -1047,6 +1047,51 @@ function removePromptBlock(fileContent, blockId) {
 }
 
 /**
+ * Quick update of folderNames from disk without performing folder renames.
+ * Used when full sync is skipped to prevent stale folderName data from being written.
+ */
+async function updateFolderNamesFromDisk(storyboardData) {
+  try {
+    const shotsDir = getShotsDir();
+
+    // Get actual folders on disk
+    const entries = await fs.readdir(shotsDir, { withFileTypes: true });
+    const actualFolders = entries
+      .filter(e => e.isDirectory())
+      .map(e => e.name);
+
+    // Build map of folder by ID
+    const folderById = new Map();
+    for (const name of actualFolders) {
+      const id = extractIdFromFolder(name);
+      if (id && id.length === 8) {
+        folderById.set(id, name);
+      }
+    }
+
+    // Update each card's folderName to match what's on disk
+    for (const card of storyboardData.cards) {
+      const diskFolder = folderById.get(card.id);
+      if (diskFolder && diskFolder !== card.folderName) {
+        console.log(`  [Sync-Quick] Updating folderName: ${card.folderName} -> ${diskFolder}`);
+
+        // Update thumbnailPath to use new folder name
+        if (card.thumbnailPath) {
+          card.thumbnailPath = card.thumbnailPath.replace(
+            `shots/${card.folderName}`,
+            `shots/${diskFolder}`
+          );
+        }
+
+        card.folderName = diskFolder;
+      }
+    }
+  } catch (err) {
+    console.error('[Sync-Quick] Error updating folderNames from disk:', err.message);
+  }
+}
+
+/**
  * Synchronize shot folders and thumbnail paths with current storyboard data.
  * This ensures that if folders were renamed on disk (e.g. via reorder), 
  * the storyboard data (especially from a restored snapshot) points to the correct paths.
@@ -1054,7 +1099,9 @@ function removePromptBlock(fileContent, blockId) {
 let isSyncing = false;
 async function syncFoldersWithStoryboard(storyboardData) {
   if (isSyncing) {
-    console.log('[Sync] Synchronization already in progress, skipping concurrent call.');
+    console.log('[Sync] Synchronization already in progress, updating folderNames from disk only.');
+    // Even when skipping full sync, update folderNames from disk to prevent stale data
+    await updateFolderNamesFromDisk(storyboardData);
     return;
   }
 
