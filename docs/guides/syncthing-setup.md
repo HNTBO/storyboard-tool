@@ -49,12 +49,28 @@ ufw allow 21027/udp
 
 Syncthing's UI is bound to localhost for security. Access it via SSH tunnel:
 
+```bash
+# WSL
+sudo ssh -p 42345 -L 8386:127.0.0.1:8384 fred@46.62.220.149
+```
+
 ```powershell
-# On your PC
+# PowerShell
+ssh -p 42345 -L 8386:127.0.0.1:8384 fred@46.62.220.149
+```
+
+Then open in browser: `http://localhost:8386`
+
+**Note:** If you run the tunnel from WSL, Windows browsers can't reach `localhost:8386` due to WSL2 networking. Use PowerShell for the tunnel, or access via WSL's IP (`hostname -I` in WSL, then `http://<wsl-ip>:8386` in Windows).
+
+<details>
+<summary>Legacy: root access (before security hardening)</summary>
+
+```powershell
 ssh -L 8384:127.0.0.1:8384 root@46.62.220.149
 ```
 
-Then open in browser: `http://localhost:8384`
+</details>
 
 ## Pairing Devices
 

@@ -122,19 +122,44 @@ The AI agent:
 
 ## Beads CLI Commands
 
-### Installation
+### Installation (Windows 11)
 
-```bash
-# Via npm
-npm install -g @anthropic-ai/beads
+**Prerequisites:** [Go 1.24+](https://go.dev/dl/) installed
 
-# Via Homebrew
-brew install beads
+```powershell
+# Install via Go (cross-platform)
+go install github.com/steveyegge/beads/cmd/bd@latest
 
-# Initialize in project
+# Verify installation
+bd version
+```
+
+If `bd` isn't found, add Go's bin folder to your PATH:
+```powershell
+$env:PATH += ";$env:USERPROFILE\go\bin"
+```
+
+### Project Setup
+
+```powershell
+# Initialize Beads in your project (must be a Git repo)
 cd your-project
 bd init
+
+# Fix any setup issues
+bd doctor --fix
+
+# Set up sync branch for multi-machine use
+bd migrate sync beads-sync
+
+# Commit and push Beads files
+git add .
+git commit -m "Initialize Beads"
+git push
 ```
+
+> [!NOTE]
+> Beads creates an `AGENTS.md` file with workflow instructions that any AI agent can read.
 
 ### Core Commands
 

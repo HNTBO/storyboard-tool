@@ -68,6 +68,36 @@ Quick reference for all API routes in `server.js`.
 
 ---
 
+## Sessions (Per Shot)
+
+Sessions track the creative process for a shot. See [session-schema.md](./session-schema.md) for data structure details.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/shots/:id/sessions` | List all sessions for a shot |
+| POST | `/api/shots/:id/sessions` | Create new session (body: `{subtitle?}`) |
+| GET | `/api/shots/:id/sessions/:sessionId` | Get session details |
+| PUT | `/api/shots/:id/sessions/:sessionId` | Update session (body: `{subtitle?, status?}`) |
+| DELETE | `/api/shots/:id/sessions/:sessionId` | Delete session |
+
+**Session status values:** `active`, `on_hold`, `completed`, `abandoned`
+
+---
+
+## Session Events
+
+Events are the atomic units within a session (prompts, generations, edits, tags, etc.).
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/shots/:id/sessions/:sessionId/events` | List all events |
+| POST | `/api/shots/:id/sessions/:sessionId/events` | Add event (body: `{type, data, parentIds?, metadata?}`) |
+| DELETE | `/api/shots/:id/sessions/:sessionId/events/:eventId` | Delete event |
+
+**Event types:** `chat`, `prompt`, `comment`, `image_gen`, `video_gen`, `image_edit`, `image_ai_edit`, `video_edit`, `video_ai_edit`, `import`, `export`, `upscale`, `tag`, `in_out`, `selection`, `thumbnail`
+
+---
+
 ## Characters
 
 | Method | Endpoint | Description |
