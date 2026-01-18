@@ -1,6 +1,8 @@
-# CLAUDE.md
+# CLAUDE.md - Storyboard Tool
 
-This file provides guidance to Claude Code (claude.ai/code) when working with this repository.
+This file provides guidance for the **Storyboard Tool web application**.
+
+For AI prompting work on the Castlevania music video, see the parent [../CLAUDE.md](../CLAUDE.md).
 
 ## Project Overview
 
@@ -231,23 +233,6 @@ Loading.show();
 // ... async operation
 Loading.hide();
 ```
-
-## AI Prompting Integration
-
-### Castlevania Prompting Skill (`castlevania-prompting/`)
-A Claude Code skill for generating consistent prompts. Uses reference tags:
-- `@wolf`, `@vampire`, `@woman` - Characters
-- `@castle`, `@forest` - Locations
-- `@mirror`, `@locket` - Objects
-
-### Visual Style: Gothic Oil Realism
-All generated content should maintain:
-- Monochrome/black-and-white aesthetic
-- Oil painting texture with visible brushwork
-- Gothic horror imagery (ruins, decay, cathedral architecture)
-- Cinematic composition with slow camera movements
-
-Standard keywords: `gothic horror`, `dark oil painting`, `monochrome chiaroscuro`, `haunting realism`, `cathedral lighting`, `ruined divinity`, `mist and decay`, `painterly realism`
 
 ## Documentation
 
