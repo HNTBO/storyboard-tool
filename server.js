@@ -5,6 +5,38 @@ const fsSync = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
 
+// ============ FILE WRITE LOCKS ============
+// Prevents concurrent writes to the same JSON file which can cause corruption
+
+class FileLock {
+  constructor() {
+    this.locks = new Map(); // filepath -> Promise
+  }
+
+  async acquire(filepath) {
+    // Wait for any existing lock on this file
+    while (this.locks.has(filepath)) {
+      await this.locks.get(filepath);
+    }
+
+    // Create a new lock (a promise that resolves when released)
+    let releaseFn;
+    const lockPromise = new Promise(resolve => {
+      releaseFn = resolve;
+    });
+    this.locks.set(filepath, lockPromise);
+
+    return releaseFn;
+  }
+
+  release(filepath, releaseFn) {
+    this.locks.delete(filepath);
+    releaseFn();
+  }
+}
+
+const fileLock = new FileLock();
+
 // Authentication
 const { setupClerkMiddleware, protectApiRoutes, getUserId } = require('./middleware/clerk-auth');
 
@@ -77,9 +109,15 @@ async function readShares() {
   }
 }
 
-// Write shares for current project
+// Write shares for current project (with lock to prevent concurrent write corruption)
 async function writeShares(data) {
-  await fs.writeFile(getSharesFile(), JSON.stringify(data, null, 2));
+  const filepath = getSharesFile();
+  const release = await fileLock.acquire(filepath);
+  try {
+    await fs.writeFile(filepath, JSON.stringify(data, null, 2));
+  } finally {
+    fileLock.release(filepath, release);
+  }
 }
 
 // Find project by share token (searches all projects)
@@ -596,9 +634,15 @@ async function readStoryboard() {
   return JSON.parse(data);
 }
 
-// Helper: Write storyboard data
+// Helper: Write storyboard data (with lock to prevent concurrent write corruption)
 async function writeStoryboard(data) {
-  await fs.writeFile(getStoryboardFile(), JSON.stringify(data, null, 2));
+  const filepath = getStoryboardFile();
+  const release = await fileLock.acquire(filepath);
+  try {
+    await fs.writeFile(filepath, JSON.stringify(data, null, 2));
+  } finally {
+    fileLock.release(filepath, release);
+  }
 }
 
 // Helper: Read characters data
@@ -611,9 +655,15 @@ async function readCharacters() {
   }
 }
 
-// Helper: Write characters data
+// Helper: Write characters data (with lock to prevent concurrent write corruption)
 async function writeCharacters(data) {
-  await fs.writeFile(getCharactersDataFile(), JSON.stringify(data, null, 2));
+  const filepath = getCharactersDataFile();
+  const release = await fileLock.acquire(filepath);
+  try {
+    await fs.writeFile(filepath, JSON.stringify(data, null, 2));
+  } finally {
+    fileLock.release(filepath, release);
+  }
 }
 
 // Helper: Read locations data
@@ -626,9 +676,15 @@ async function readLocations() {
   }
 }
 
-// Helper: Write locations data
+// Helper: Write locations data (with lock to prevent concurrent write corruption)
 async function writeLocations(data) {
-  await fs.writeFile(getLocationsDataFile(), JSON.stringify(data, null, 2));
+  const filepath = getLocationsDataFile();
+  const release = await fileLock.acquire(filepath);
+  try {
+    await fs.writeFile(filepath, JSON.stringify(data, null, 2));
+  } finally {
+    fileLock.release(filepath, release);
+  }
 }
 
 // Helper: Read objects data
@@ -641,9 +697,15 @@ async function readObjects() {
   }
 }
 
-// Helper: Write objects data
+// Helper: Write objects data (with lock to prevent concurrent write corruption)
 async function writeObjects(data) {
-  await fs.writeFile(getObjectsDataFile(), JSON.stringify(data, null, 2));
+  const filepath = getObjectsDataFile();
+  const release = await fileLock.acquire(filepath);
+  try {
+    await fs.writeFile(filepath, JSON.stringify(data, null, 2));
+  } finally {
+    fileLock.release(filepath, release);
+  }
 }
 
 // Helper: Build entity folder name (for characters/locations/objects - no position prefix)

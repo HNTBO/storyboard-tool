@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(git commit:*)",
-      "Bash(bd sync:*)"
+      "Bash(bd sync:*)",
+      "Bash(bd create:*)"
     ]
   }
 }
