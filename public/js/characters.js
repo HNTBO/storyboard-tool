@@ -388,7 +388,7 @@ function handleColumnsChange(value, sourceElement = null) {
   gridColumns = cols;
   entityGrid.style.setProperty('--grid-columns', cols);
 
-  if (headerSlider && headerSlider !== sourceElement) headerSlider.value = cols;
+  if (headerSlider && headerSlider !== sourceElement) headerSlider.value = 13 - cols;
   if (columnsSlider && columnsSlider !== sourceElement) columnsSlider.value = cols;
   if (columnsInput && columnsInput !== sourceElement) columnsInput.value = cols;
 }
@@ -501,9 +501,9 @@ function bindEvents() {
   // Columns slider/input/header sync
   if (headerSlider) {
     headerSlider.step = 1;
-    headerSlider.value = gridColumns; // Init value
+    headerSlider.value = 13 - gridColumns; // Init value
     headerSlider.addEventListener('input', () => {
-      handleColumnsChange(headerSlider.value, headerSlider);
+      handleColumnsChange(13 - parseInt(headerSlider.value), headerSlider);
     });
   }
 
