@@ -40,16 +40,19 @@ async function initClerk() {
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@latest/dist/clerk.browser.js';
-    script.setAttribute('data-clerk-publishable-key', clerkConfig.clerkPublishableKey);
+    // Do NOT set data-clerk-publishable-key — initialize programmatically
+    // to ensure UI components (openSignIn, mountUserButton, etc.) are loaded
     script.async = true;
     script.crossOrigin = 'anonymous';
 
     script.onload = async () => {
       try {
-        await window.Clerk.load();
+        const clerk = new window.Clerk(clerkConfig.clerkPublishableKey);
+        await clerk.load();
+        window.Clerk = clerk;
         clerkLoaded = true;
         console.log('[Auth] Clerk loaded successfully');
-        resolve(window.Clerk);
+        resolve(clerk);
       } catch (err) {
         console.error('[Auth] Failed to initialize Clerk:', err);
         reject(err);
