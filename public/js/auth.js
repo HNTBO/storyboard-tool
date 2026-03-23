@@ -36,23 +36,20 @@ async function initClerk() {
     return null;
   }
 
-  // Load Clerk script from CDN
+  // Load Clerk script from CDN (pinned to v5 to match @clerk/express@1.x backend)
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@latest/dist/clerk.browser.js';
-    // Do NOT set data-clerk-publishable-key — initialize programmatically
-    // to ensure UI components (openSignIn, mountUserButton, etc.) are loaded
+    script.src = 'https://cdn.jsdelivr.net/npm/@clerk/clerk-js@5/dist/clerk.browser.js';
+    script.setAttribute('data-clerk-publishable-key', clerkConfig.clerkPublishableKey);
     script.async = true;
     script.crossOrigin = 'anonymous';
 
     script.onload = async () => {
       try {
-        const clerk = new window.Clerk(clerkConfig.clerkPublishableKey);
-        await clerk.load();
-        window.Clerk = clerk;
+        await window.Clerk.load();
         clerkLoaded = true;
         console.log('[Auth] Clerk loaded successfully');
-        resolve(clerk);
+        resolve(window.Clerk);
       } catch (err) {
         console.error('[Auth] Failed to initialize Clerk:', err);
         reject(err);
