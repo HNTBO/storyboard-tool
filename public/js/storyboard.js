@@ -575,6 +575,10 @@ function createCardElement(card, position) {
       <span class="card__position">${position}</span>
       <span class="card__title">${card.title}</span>
     </div>
+    ${shareMode ? '' : `
+      <span class="card__insert-zone" data-action="insert-after" title="Insert shot after"></span>
+      <button class="card__insert-after" data-action="insert-after" tabindex="-1" title="Insert shot after">+</button>
+    `}
   `;
 
   // Enable drag and drop upload
@@ -620,6 +624,13 @@ function createCardElement(card, position) {
     openDeleteModal(card.id, card.title);
   });
 
+  // Insert-after: both the visible button and the larger invisible hover zone
+  el.querySelectorAll('[data-action="insert-after"]').forEach(insertEl => {
+    insertEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openInsertModal(position + 1);
+    });
+  });
 
   return el;
 }
@@ -644,6 +655,10 @@ function createEmptySlot(position) {
         </button>
       </div>
     </div>
+    ${shareMode ? '' : `
+      <span class="card__insert-zone" data-action="insert-after" title="Insert shot after"></span>
+      <button class="card__insert-after" data-action="insert-after" tabindex="-1" title="Insert shot after">+</button>
+    `}
   `;
 
   // Single-click to add shot at this position
@@ -661,6 +676,14 @@ function createEmptySlot(position) {
       removeSlotAtPosition(position);
     });
   }
+
+  // Insert-after: both the visible button and the larger invisible hover zone
+  el.querySelectorAll('[data-action="insert-after"]').forEach(insertEl => {
+    insertEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openInsertModal(position + 1);
+    });
+  });
 
   // Drag and drop image to create new shot
   if (!shareMode) {
@@ -909,9 +932,19 @@ async function cycleStatus(cardId) {
  * Open add shot modal
  */
 let pendingPosition = null;
+// When set, the new card is inserted at this position; later cards shift down
+// and totalSlots is incremented. Distinct from pendingPosition (empty-slot fill).
+let pendingInsertPosition = null;
 
 function openAddModal(position = null) {
   pendingPosition = position;
+  shotTitleInput.value = '';
+  addShotModal.classList.add('active');
+  shotTitleInput.focus();
+}
+
+function openInsertModal(position) {
+  pendingInsertPosition = position;
   shotTitleInput.value = '';
   addShotModal.classList.add('active');
   shotTitleInput.focus();
@@ -923,6 +956,7 @@ function openAddModal(position = null) {
 function closeAddModal() {
   addShotModal.classList.remove('active');
   pendingPosition = null;
+  pendingInsertPosition = null;
   pendingDropFiles = null;
 }
 
@@ -943,9 +977,16 @@ async function handleAddShot(e) {
     Loading.show();
     const newCard = await API.createShot(title);
 
-    // If a specific position was requested (empty slot clicked), use that position directly
-    // No shifting needed - the empty slot becomes the new card's position
-    if (pendingPosition !== null) {
+    if (pendingInsertPosition !== null) {
+      // Insert mode: shift later cards down by one and add a new slot
+      const insertPos = pendingInsertPosition;
+      storyboardData.cards.forEach(card => {
+        if (card.gridPosition >= insertPos) card.gridPosition++;
+      });
+      storyboardData.gridConfig.totalSlots++;
+      newCard.gridPosition = insertPos;
+    } else if (pendingPosition !== null) {
+      // Fill mode: place into an existing empty slot, no shifting
       newCard.gridPosition = pendingPosition;
     }
 

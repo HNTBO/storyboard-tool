@@ -398,13 +398,14 @@ textarea {
    ============================================ */
 
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
+  min-width: 0;
   background: var(--bg-card);
   border: 2px solid var(--border-subtle);
   border-radius: 8px;
   cursor: pointer;
-  overflow: hidden;
   transition: border-color 0.2s ease, transform 0.2s ease;
 }
 
@@ -426,6 +427,9 @@ body.ctrl-held .card:active {
   position: relative;
   aspect-ratio: 16/9;
   background: var(--bg-dark);
+  overflow: hidden;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
 }
 
 /* Caption area below image */
@@ -437,6 +441,62 @@ body.ctrl-held .card:active {
   padding-left: var(--spacing-sm);
   background: var(--bg-card);
   border-top: 1px solid var(--border-subtle);
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+
+/* Insert-after button - appears in the gap between cards on hover.
+   Positioned slightly past the gap midpoint to compensate for the 2px
+   card borders so it visually centers between content edges. */
+.card__insert-after {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--card-gap) * -0.5 - 2px);
+  transform: translate(50%, -50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 2px 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  z-index: 5;
+}
+
+/* Invisible hover zone — 150% of the button (36px) — placed at the same
+   center. Expanding the trigger area so the button reveals when the cursor
+   approaches the gap, not just when fully on the card. */
+.card__insert-zone {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--card-gap) * -0.5 - 2px);
+  transform: translate(50%, -50%);
+  width: 36px;
+  height: 36px;
+  z-index: 4;
+  cursor: pointer;
+}
+
+.card:hover > .card__insert-after,
+.card__insert-zone:hover ~ .card__insert-after,
+.card__insert-after:hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.card__insert-after:hover {
+  color: var(--accent-gold);
+  border-color: var(--accent-gold);
+  transform: translate(50%, -50%) scale(1.15);
 }
 
 /* Empty slot placeholder */
@@ -1920,6 +1980,34 @@ body.read-only-mode {
   align-items: center;
   justify-content: center;
 }
+
+/* Lightbox prev/next navigation buttons - match .nav-arrow style */
+.lightbox__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 60px;
+  min-width: 60px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 2rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  padding: var(--spacing-xl) 0;
+}
+
+.lightbox__nav:hover {
+  color: var(--accent-gold);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.lightbox__nav--prev { left: var(--spacing-lg); }
+.lightbox__nav--next { right: var(--spacing-lg); }
 
 /* Image lightbox - respects aspect ratio */
 .lightbox__container--image {

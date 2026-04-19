@@ -409,25 +409,74 @@ function cancelTitleEdit() {
 }
 
 // Lightbox functions
-function openLightbox(imagePath) {
-  lightboxImage.src = getAssetPath(imagePath);
+// Unified media navigation state: holds the ordered list of images+videos
+// for the current version and the active index.
+let mediaLightboxState = { items: [], index: -1 };
+
+function buildMediaList() {
+  const versionData = getCurrentVersionData();
+  if (!versionData) return [];
+  const images = (versionData.images || []).map(p => ({ path: p, type: 'image' }));
+  const videos = (versionData.videos || []).map(p => ({ path: p, type: 'video' }));
+  return [...images, ...videos];
+}
+
+function isMediaLightboxOpen() {
+  return lightbox.classList.contains('active') || videoLightbox.classList.contains('active');
+}
+
+function showImageItem(path) {
+  // Hide video modal if it was showing
+  if (videoLightbox.classList.contains('active')) {
+    videoLightbox.classList.remove('active');
+    lightboxVideo.pause();
+    lightboxVideo.src = '';
+  }
+  lightboxImage.src = getAssetPath(path);
   lightbox.classList.add('active');
+}
+
+function showVideoItem(path) {
+  // Hide image modal if it was showing
+  if (lightbox.classList.contains('active')) {
+    lightbox.classList.remove('active');
+    lightboxImage.src = '';
+  }
+  lightboxVideo.src = getAssetPath(path);
+  videoLightbox.classList.add('active');
+}
+
+function openMediaLightbox(path) {
+  const items = buildMediaList();
+  const index = items.findIndex(it => it.path === path);
+  if (index === -1) return;
+  mediaLightboxState = { items, index };
+  const item = items[index];
+  if (item.type === 'image') showImageItem(item.path);
+  else showVideoItem(item.path);
+}
+
+function navigateMediaLightbox(delta) {
+  const { items, index } = mediaLightboxState;
+  if (!items.length || index === -1) return;
+  const nextIndex = (index + delta + items.length) % items.length;
+  mediaLightboxState.index = nextIndex;
+  const item = items[nextIndex];
+  if (item.type === 'image') showImageItem(item.path);
+  else showVideoItem(item.path);
 }
 
 function closeLightbox() {
   lightbox.classList.remove('active');
   lightboxImage.src = '';
-}
-
-function openVideoLightbox(videoPath) {
-  lightboxVideo.src = getAssetPath(videoPath);
-  videoLightbox.classList.add('active');
+  mediaLightboxState = { items: [], index: -1 };
 }
 
 function closeVideoLightbox() {
   videoLightbox.classList.remove('active');
   lightboxVideo.pause();
   lightboxVideo.src = '';
+  mediaLightboxState = { items: [], index: -1 };
 }
 
 // Store current prompt data for block deletion
@@ -797,7 +846,7 @@ function bindEvents() {
       setThumbnail(item.dataset.path);
     } else {
       // Normal click opens lightbox
-      openLightbox(item.dataset.path);
+      openMediaLightbox(item.dataset.path);
     }
   });
 
@@ -813,10 +862,10 @@ function bindEvents() {
       });
       return;
     }
-    
+
     const item = e.target.closest('.gallery__item');
     if (!item) return;
-    openVideoLightbox(item.dataset.path);
+    openMediaLightbox(item.dataset.path);
   });
 
   // Delete modal
@@ -829,6 +878,14 @@ function bindEvents() {
   videoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeVideoLightbox);
   markdownLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMarkdownLightbox);
   document.getElementById('close-markdown-lightbox')?.addEventListener('click', closeMarkdownLightbox);
+
+  // Lightbox navigation buttons (prev/next across images + videos)
+  document.querySelectorAll('[data-lightbox-nav]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      navigateMediaLightbox(btn.dataset.lightboxNav === 'next' ? 1 : -1);
+    });
+  });
 
   // Prompt block delete buttons (event delegation)
   markdownContent.addEventListener('click', async (e) => {
@@ -852,12 +909,15 @@ function bindEvents() {
       closeMarkdownLightbox();
       closeDeleteModal();
     }
-    // Arrow navigation
-    if (e.key === 'ArrowLeft' && !e.target.matches('input, textarea')) {
-      navigateToShot(prevShotBtn.dataset.shotId);
+    if (e.target.matches('input, textarea')) return;
+    // Arrow navigation: within lightbox if open, otherwise between shots
+    if (e.key === 'ArrowLeft') {
+      if (isMediaLightboxOpen()) navigateMediaLightbox(-1);
+      else navigateToShot(prevShotBtn.dataset.shotId);
     }
-    if (e.key === 'ArrowRight' && !e.target.matches('input, textarea')) {
-      navigateToShot(nextShotBtn.dataset.shotId);
+    if (e.key === 'ArrowRight') {
+      if (isMediaLightboxOpen()) navigateMediaLightbox(1);
+      else navigateToShot(nextShotBtn.dataset.shotId);
     }
   });
 
@@ -888,18 +948,25 @@ function bindReadOnlyEvents() {
   imagesGallery.addEventListener('click', (e) => {
     const item = e.target.closest('.gallery__item');
     if (!item) return;
-    openLightbox(item.dataset.path);
+    openMediaLightbox(item.dataset.path);
   });
 
   videosGallery.addEventListener('click', (e) => {
     const item = e.target.closest('.gallery__item');
     if (!item) return;
-    openVideoLightbox(item.dataset.path);
+    openMediaLightbox(item.dataset.path);
   });
 
   lightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeLightbox);
   videoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeVideoLightbox);
   markdownLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMarkdownLightbox);
+
+  document.querySelectorAll('[data-lightbox-nav]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      navigateMediaLightbox(btn.dataset.lightboxNav === 'next' ? 1 : -1);
+    });
+  });
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -907,8 +974,14 @@ function bindReadOnlyEvents() {
       closeVideoLightbox();
       closeMarkdownLightbox();
     }
-    if (e.key === 'ArrowLeft') navigateToShot(prevShotBtn.dataset.shotId);
-    if (e.key === 'ArrowRight') navigateToShot(nextShotBtn.dataset.shotId);
+    if (e.key === 'ArrowLeft') {
+      if (isMediaLightboxOpen()) navigateMediaLightbox(-1);
+      else navigateToShot(prevShotBtn.dataset.shotId);
+    }
+    if (e.key === 'ArrowRight') {
+      if (isMediaLightboxOpen()) navigateMediaLightbox(1);
+      else navigateToShot(nextShotBtn.dataset.shotId);
+    }
   });
 }
 // Double-click background to return to grid  document.querySelector(".detail-main").addEventListener("dblclick", (e) => {    // Only trigger on background clicks (not on interactive elements)    const interactive = e.target.closest("button, a, input, textarea, .gallery__item, .version-btn, .card__status");    if (!interactive) {      const url = shareToken ? `/share/${shareToken}` : "storyboard.html";      window.location.href = url;    }  });
