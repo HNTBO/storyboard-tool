@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Storyboard Tool</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111217;
+      --panel: #1a1c24;
+      --panel-2: #232632;
+      --text: #f3efe6;
+      --muted: #a9adba;
+      --line: #333747;
+      --gold: #d8b46a;
+      --red: #8e2f3f;
+      --red-hover: #a83a4d;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    main {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 32px;
+    }
+
+    .shell {
+      width: min(760px, 100%);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 42px;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      margin: 0 0 28px;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 18px;
+      font-weight: 650;
+    }
+
+    p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    input {
+      width: 100%;
+      height: 40px;
+      margin-bottom: 12px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--panel-2);
+      color: var(--text);
+      font: inherit;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 92px;
+      gap: 10px;
+    }
+
+    button {
+      width: 100%;
+      min-height: 42px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--red);
+      color: white;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: var(--red-hover);
+    }
+
+    button.secondary {
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+    }
+
+    button.secondary:hover {
+      border-color: var(--gold);
+    }
+
+    .status {
+      min-height: 22px;
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .status.error {
+      color: #ff9da9;
+    }
+
+    @media (max-width: 720px) {
+      main {
+        padding: 20px;
+      }
+
+      .actions {
+        grid-template-columns: 1fr;
+      }
+
+      h1 {
+        font-size: 34px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="shell">
+      <h1>Storyboard Tool</h1>
+      <p class="subtitle">
+        Open a Storyboard Tool project folder, or create a new blank project. A project folder contains storyboard-data.json plus its assets, shots, characters, locations, and objects.
+      </p>
+
+      <div class="actions">
+        <section class="panel">
+          <h2>Open Project</h2>
+          <p>Choose the project folder itself, not only the parent library folder.</p>
+          <button id="open-project-btn">Open Project Folder</button>
+        </section>
+
+        <section class="panel">
+          <h2>Create Project</h2>
+          <p>Create a blank project folder with the required Storyboard Tool structure.</p>
+          <label for="project-name">Project Name</label>
+          <input id="project-name" type="text" placeholder="New_Project">
+          <div class="row">
+            <div>
+              <label for="initial-slots">Initial Slots</label>
+              <input id="initial-slots" type="number" min="0" max="500" value="50">
+            </div>
+            <div></div>
+          </div>
+          <button id="create-project-btn" class="secondary">Create Blank Project</button>
+        </section>
+      </div>
+
+      <div id="status" class="status"></div>
+    </section>
+  </main>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const openProjectBtn = document.getElementById('open-project-btn');
+    const createProjectBtn = document.getElementById('create-project-btn');
+    const projectNameInput = document.getElementById('project-name');
+    const initialSlotsInput = document.getElementById('initial-slots');
+
+    function setStatus(message, isError = false) {
+      statusEl.textContent = message || '';
+      statusEl.classList.toggle('error', isError);
+    }
+
+    openProjectBtn.addEventListener('click', async () => {
+      setStatus('Opening project...');
+      const result = await window.electronAPI.chooseProjectsDir();
+      if (!result.success) {
+        setStatus(result.canceled ? '' : result.error, !result.canceled);
+      }
+    });
+
+    createProjectBtn.addEventListener('click', async () => {
+      const name = projectNameInput.value.trim();
+      if (!name) {
+        setStatus('Enter a project name first.', true);
+        projectNameInput.focus();
+        return;
+      }
+
+      setStatus('Creating project...');
+      const result = await window.electronAPI.createStoryboardProject({
+        name,
+        initialSlots: initialSlotsInput.value
+      });
+
+      if (!result.success) {
+        setStatus(result.canceled ? '' : result.error, !result.canceled);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1798,6 +1798,7 @@ body.ctrl-held .card:active {
 body.read-only-mode .header__project,
 body.read-only-mode #add-shot-btn,
 body.read-only-mode #share-btn,
+body.read-only-mode #export-manifest-btn,
 body.read-only-mode .grid-controls,
 body.read-only-mode .card__actions,
 body.read-only-mode .card__status,
@@ -2487,6 +2488,75 @@ body.read-only-mode #video-prompt-buttons {
   opacity: 1 !important;
   background: var(--accent-red);
   color: var(--text-primary);
+}
+
+.gallery__item-actions {
+  position: absolute;
+  left: var(--spacing-xs);
+  top: var(--spacing-xs);
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: 3;
+}
+
+.gallery__item:hover .gallery__item-actions,
+.gallery__item:focus-within .gallery__item-actions {
+  opacity: 1;
+}
+
+.gallery__item-action {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.78);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.gallery__item-action svg {
+  width: 15px;
+  height: 15px;
+}
+
+.gallery__item-action:hover {
+  background: var(--accent-gold);
+  color: #000;
+  transform: translateY(-1px);
+}
+
+.media-info-content {
+  display: grid;
+  gap: var(--spacing-xs);
+  margin: var(--spacing-md) 0 var(--spacing-lg);
+}
+
+.media-info-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: var(--spacing-md);
+  padding: var(--spacing-xs) 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.media-info-row__label {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.media-info-row__value {
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 /* Back to Grid Link */

@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 
+# Build output
+dist-electron/
+
 # Project data (shots, images, videos - too large for git)
 shots/
 data/

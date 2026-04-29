@@ -34,6 +34,9 @@ const newProjectShotsSlider = document.getElementById('new-project-shots-slider'
 const newProjectShotsInput = document.getElementById('new-project-shots-input');
 const cancelProjectBtn = document.getElementById('cancel-project-btn');
 const emptyCanvasBtn = document.getElementById('empty-canvas-btn');
+const projectsFolderSettings = document.getElementById('projects-folder-settings');
+const projectsFolderPath = document.getElementById('projects-folder-path');
+const chooseProjectsFolderBtn = document.getElementById('choose-projects-folder-btn');
 
 // Share elements
 const shareBtn = document.getElementById('share-btn');
@@ -46,6 +49,7 @@ const closeShareBtn = document.getElementById('close-share-btn');
 
 // Snapshot elements
 const snapshotsBtn = document.getElementById('snapshots-btn');
+const exportManifestBtn = document.getElementById('export-manifest-btn');
 const snapshotsModal = document.getElementById('snapshots-modal');
 const snapshotNameInput = document.getElementById('snapshot-name-input');
 const createSnapshotBtn = document.getElementById('create-snapshot-btn');
@@ -60,6 +64,7 @@ const columnsSlider = document.getElementById('storyboard-columns-slider');
 const columnsInput = document.getElementById('storyboard-columns-input');
 const titleToggle = document.getElementById('storyboard-title-toggle');
 const headerSlider = document.getElementById('header-columns-slider');
+const migrateAssetsBtn = document.getElementById('migrate-assets-btn');
 
 // Visibility toggles
 const hideAiButtonsToggle = document.getElementById('hide-ai-buttons-toggle');
@@ -192,9 +197,59 @@ async function loadProjects() {
     if (projectListContainer) {
       renderProjectList(data.projects, activeProject);
     }
+
+    await loadProjectsFolder();
   } catch (err) {
     console.error('Failed to load projects:', err);
     Toast.error('Failed to load project list');
+  }
+}
+
+async function loadProjectsFolder() {
+  if (!window.electronAPI?.isElectron || !projectsFolderSettings || !projectsFolderPath) return;
+
+  projectsFolderSettings.style.display = '';
+
+  try {
+    const data = await window.electronAPI.getProjectsDir();
+    const projectLabel = data.activeProject ? `${data.activeProject} in ` : '';
+    projectsFolderPath.textContent = data.projectsDir
+      ? `${projectLabel}${data.projectsDir}`
+      : 'No project selected';
+  } catch (err) {
+    console.error('Failed to load projects folder:', err);
+    projectsFolderPath.textContent = 'Unable to read current folder';
+  }
+}
+
+async function chooseProjectsFolder() {
+  if (!window.electronAPI?.chooseProjectsDir) return;
+
+  try {
+    Loading.show();
+    const result = await window.electronAPI.chooseProjectsDir();
+    if (!result.success) {
+      if (!result.canceled) {
+        Toast.error(result.error || 'Selected folder is not a Storyboard Tool project');
+      }
+      return;
+    }
+
+    if (projectsFolderPath) {
+      projectsFolderPath.textContent = `${result.activeProject} in ${result.projectsDir}`;
+    }
+
+    await loadProjects();
+    storyboardData = await API.getStoryboard();
+    applyGridConfig();
+    renderGrid();
+    initSortable();
+    Toast.success(`Opened ${result.activeProject}`);
+  } catch (err) {
+    console.error('Failed to choose projects folder:', err);
+    Toast.error('Failed to link projects folder');
+  } finally {
+    Loading.hide();
   }
 }
 
@@ -1375,6 +1430,40 @@ async function handleCreateSnapshot() {
   }
 }
 
+function exportEditManifest() {
+  window.location.href = '/api/export/edit-manifest.csv';
+}
+
+async function migrateLegacyMediaToAssets() {
+  try {
+    Loading.show();
+    const dryRun = await API.migrateAssetPool(true);
+    Loading.hide();
+
+    if (dryRun.assetsCreated === 0 && dryRun.existingAssetsLinked === 0) {
+      Toast.success('No legacy media needs migration');
+      return;
+    }
+
+    const confirmed = await Confirm.show(
+      `This will copy ${dryRun.assetsCreated} legacy media files into the asset pool and link ${dryRun.existingAssetsLinked} existing migrated assets. Original files will stay in place.`,
+      'Migrate Legacy Media'
+    );
+
+    if (!confirmed) return;
+
+    Loading.show();
+    const result = await API.migrateAssetPool(false);
+    const backupText = result.backup?.relativePath ? ` Backup: ${result.backup.relativePath}` : '';
+    Toast.success(`Migrated ${result.assetsCreated} files.${backupText}`);
+  } catch (err) {
+    console.error('Failed to migrate legacy media:', err);
+    Toast.error(err.message || 'Migration failed');
+  } finally {
+    Loading.hide();
+  }
+}
+
 // ============ SETTINGS MODAL ============
 
 /**
@@ -1491,6 +1580,7 @@ function bindEvents() {
     cancelProjectBtn.addEventListener('click', closeNewProjectModal);
     newProjectForm.addEventListener('submit', handleNewProject);
     emptyCanvasBtn.addEventListener('click', () => handleNewProject(null, true));
+    if (chooseProjectsFolderBtn) chooseProjectsFolderBtn.addEventListener('click', chooseProjectsFolder);
 
     // New Project Slider Sync
     if (newProjectShotsSlider && newProjectShotsInput) {
@@ -1529,6 +1619,8 @@ function bindEvents() {
 
     // Snapshot modal (admin only)
     snapshotsBtn.addEventListener('click', openSnapshotsModal);
+    if (exportManifestBtn) exportManifestBtn.addEventListener('click', exportEditManifest);
+    if (migrateAssetsBtn) migrateAssetsBtn.addEventListener('click', migrateLegacyMediaToAssets);
     closeSnapshotsBtn.addEventListener('click', closeSnapshotsModal);
     createSnapshotBtn.addEventListener('click', handleCreateSnapshot);
   }

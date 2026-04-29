@@ -40,6 +40,12 @@ const lightboxVideo = document.getElementById('lightbox-video');
 const markdownLightbox = document.getElementById('markdown-lightbox');
 const markdownLightboxTitle = document.getElementById('markdown-lightbox-title');
 const markdownContent = document.getElementById('markdown-content');
+const mediaInfoLightbox = document.getElementById('media-info-lightbox');
+const mediaInfoTitle = document.getElementById('media-info-title');
+const mediaInfoContent = document.getElementById('media-info-content');
+const mediaInfoCopyPathBtn = document.getElementById('media-info-copy-path');
+const mediaInfoRevealPathBtn = document.getElementById('media-info-reveal-path');
+const closeMediaInfoLightboxBtn = document.getElementById('close-media-info-lightbox');
 
 // Delete modal
 const deleteModal = document.getElementById('delete-modal');
@@ -243,10 +249,12 @@ function renderImages(versionData) {
            data-type="image"
            title="Click to view • Ctrl+Click to set as thumbnail • Ctrl+drag to reorder">
         <img src="${getAssetPath(imgPath)}" alt="Shot image" loading="lazy">
+        ${renderMediaActions(imgPath)}
         <button class="gallery__item-delete" data-path="${imgPath}" data-media="image" title="Delete image">&times;</button>
       </div>
     `;
   }).join('');
+  refreshIcons();
 }
 
 function renderVideos(versionData) {
@@ -259,9 +267,34 @@ function renderVideos(versionData) {
     <div class="gallery__item" data-path="${vidPath}" data-type="video" title="Click to play • Ctrl+drag to reorder">
       <video src="${getAssetPath(vidPath)}" preload="metadata"></video>
       <div class="gallery__item-overlay">▶</div>
+      ${renderMediaActions(vidPath)}
       <button class="gallery__item-delete" data-path="${vidPath}" data-media="video" title="Delete video">🗑</button>
     </div>
   `).join('');
+  refreshIcons();
+}
+
+function refreshIcons() {
+  if (window.lucide) {
+    window.lucide.createIcons();
+  }
+}
+
+function renderMediaActions(mediaPath) {
+  if (shareToken) return '';
+
+  const safePath = escapeAttribute(mediaPath);
+  const revealButton = window.electronAPI?.isElectron
+    ? `<button class="gallery__item-action" data-action="reveal-media" data-path="${safePath}" title="Reveal in Explorer" aria-label="Reveal in Explorer"><i data-lucide="folder-search"></i></button>`
+    : '';
+
+  return `
+    <div class="gallery__item-actions">
+      <button class="gallery__item-action" data-action="show-media-info" data-path="${safePath}" title="Media info" aria-label="Media info"><i data-lucide="info"></i></button>
+      <button class="gallery__item-action" data-action="copy-media-path" data-path="${safePath}" title="Copy file path" aria-label="Copy file path"><i data-lucide="copy"></i></button>
+      ${revealButton}
+    </div>
+  `;
 }
 
 function updatePromptButtonStates(versionData) {
@@ -481,6 +514,7 @@ function closeVideoLightbox() {
 
 // Store current prompt data for block deletion
 let currentPromptData = { type: null, blocks: [] };
+let currentMediaInfoPath = null;
 
 function openMarkdownLightbox(blocks, title, type) {
   markdownLightboxTitle.textContent = title;
@@ -525,6 +559,128 @@ function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
   return div.innerHTML;
+}
+
+function escapeAttribute(text) {
+  return escapeHtml(text).replace(/"/g, '&quot;');
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes)) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unitIndex = 0;
+
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex++;
+  }
+
+  return `${value.toFixed(unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
+}
+
+function renderMediaInfoRows(rows) {
+  return rows
+    .filter(row => row.value !== null && row.value !== undefined && row.value !== '')
+    .map(row => `
+      <div class="media-info-row">
+        <div class="media-info-row__label">${escapeHtml(row.label)}</div>
+        <div class="media-info-row__value">${escapeHtml(String(row.value))}</div>
+      </div>
+    `)
+    .join('');
+}
+
+async function resolveMediaFilesystemPath(mediaPath) {
+  const result = await API.resolveMediaPath(mediaPath);
+  return result.absolutePath;
+}
+
+async function copyMediaPath(mediaPath) {
+  try {
+    const absolutePath = await resolveMediaFilesystemPath(mediaPath);
+    await navigator.clipboard.writeText(absolutePath);
+    Toast.success('File path copied');
+  } catch (err) {
+    console.error('Failed to copy media path:', err);
+    Toast.error(err.message || 'Failed to copy file path');
+  }
+}
+
+async function revealMediaPath(mediaPath) {
+  if (!window.electronAPI?.revealPath) {
+    Toast.error('Reveal is only available in the desktop app');
+    return;
+  }
+
+  try {
+    const absolutePath = await resolveMediaFilesystemPath(mediaPath);
+    const result = await window.electronAPI.revealPath(absolutePath);
+
+    if (!result?.success) {
+      throw new Error(result?.error || 'Failed to reveal file');
+    }
+  } catch (err) {
+    console.error('Failed to reveal media path:', err);
+    Toast.error(err.message || 'Failed to reveal file');
+  }
+}
+
+async function showMediaInfo(mediaPath) {
+  try {
+    Loading.show();
+    const metadata = await API.getMediaMetadata(mediaPath);
+    currentMediaInfoPath = mediaPath;
+
+    const asset = metadata.asset || {};
+    mediaInfoTitle.textContent = metadata.filename || 'Media Info';
+    mediaInfoContent.innerHTML = renderMediaInfoRows([
+      { label: 'Source', value: metadata.source === 'asset_pool' ? 'Asset pool' : 'Legacy version folder' },
+      { label: 'Asset ID', value: asset.id || '' },
+      { label: 'Stable filename', value: metadata.filename },
+      { label: 'Original filename', value: asset.originalFilename || '' },
+      { label: 'Shot at import', value: asset.shotTitleAtImport || '' },
+      { label: 'Version at import', value: asset.versionAtImport || '' },
+      { label: 'Iteration', value: asset.iteration ? `i${String(asset.iteration).padStart(2, '0')}` : '' },
+      { label: 'Size', value: formatBytes(metadata.size) },
+      { label: 'Modified', value: metadata.modifiedAt ? new Date(metadata.modifiedAt).toLocaleString() : '' },
+      { label: 'Relative path', value: metadata.path },
+      { label: 'Absolute path', value: metadata.absolutePath }
+    ]);
+
+    mediaInfoRevealPathBtn.style.display = window.electronAPI?.revealPath ? '' : 'none';
+    mediaInfoLightbox.classList.add('active');
+  } catch (err) {
+    console.error('Failed to load media info:', err);
+    Toast.error(err.message || 'Failed to load media info');
+  } finally {
+    Loading.hide();
+  }
+}
+
+function closeMediaInfoLightbox() {
+  mediaInfoLightbox.classList.remove('active');
+  mediaInfoContent.innerHTML = '';
+  currentMediaInfoPath = null;
+}
+
+async function handleMediaActionClick(e) {
+  const actionBtn = e.target.closest('.gallery__item-action');
+  if (!actionBtn) return false;
+
+  e.preventDefault();
+  e.stopPropagation();
+
+  const mediaPath = actionBtn.dataset.path;
+  if (actionBtn.dataset.action === 'show-media-info') {
+    await showMediaInfo(mediaPath);
+  } else if (actionBtn.dataset.action === 'copy-media-path') {
+    await copyMediaPath(mediaPath);
+  } else if (actionBtn.dataset.action === 'reveal-media') {
+    await revealMediaPath(mediaPath);
+  }
+
+  return true;
 }
 
 async function deletePromptBlock(blockId) {
@@ -825,7 +981,9 @@ function bindEvents() {
   previewVideoPromptBtn.addEventListener('click', () => previewPrompt('video'));
 
   // Image gallery (Ctrl+Click to set thumbnail)
-  imagesGallery.addEventListener('click', (e) => {
+  imagesGallery.addEventListener('click', async (e) => {
+    if (await handleMediaActionClick(e)) return;
+
     // Check for delete button
     const deleteBtn = e.target.closest('.gallery__item-delete');
     if (deleteBtn) {
@@ -851,7 +1009,9 @@ function bindEvents() {
   });
 
   // Video gallery
-  videosGallery.addEventListener('click', (e) => {
+  videosGallery.addEventListener('click', async (e) => {
+    if (await handleMediaActionClick(e)) return;
+
     // Check for delete button
     const deleteBtn = e.target.closest('.gallery__item-delete');
     if (deleteBtn) {
@@ -877,7 +1037,15 @@ function bindEvents() {
   lightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeLightbox);
   videoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeVideoLightbox);
   markdownLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMarkdownLightbox);
+  mediaInfoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMediaInfoLightbox);
   document.getElementById('close-markdown-lightbox')?.addEventListener('click', closeMarkdownLightbox);
+  closeMediaInfoLightboxBtn?.addEventListener('click', closeMediaInfoLightbox);
+  mediaInfoCopyPathBtn?.addEventListener('click', () => {
+    if (currentMediaInfoPath) copyMediaPath(currentMediaInfoPath);
+  });
+  mediaInfoRevealPathBtn?.addEventListener('click', () => {
+    if (currentMediaInfoPath) revealMediaPath(currentMediaInfoPath);
+  });
 
   // Lightbox navigation buttons (prev/next across images + videos)
   document.querySelectorAll('[data-lightbox-nav]').forEach(btn => {
@@ -907,6 +1075,7 @@ function bindEvents() {
       closeLightbox();
       closeVideoLightbox();
       closeMarkdownLightbox();
+      closeMediaInfoLightbox();
       closeDeleteModal();
     }
     if (e.target.matches('input, textarea')) return;
@@ -945,13 +1114,17 @@ function bindReadOnlyEvents() {
     if (btn && btn.dataset.version) selectVersion(btn.dataset.version);
   });
 
-  imagesGallery.addEventListener('click', (e) => {
+  imagesGallery.addEventListener('click', async (e) => {
+    if (await handleMediaActionClick(e)) return;
+
     const item = e.target.closest('.gallery__item');
     if (!item) return;
     openMediaLightbox(item.dataset.path);
   });
 
-  videosGallery.addEventListener('click', (e) => {
+  videosGallery.addEventListener('click', async (e) => {
+    if (await handleMediaActionClick(e)) return;
+
     const item = e.target.closest('.gallery__item');
     if (!item) return;
     openMediaLightbox(item.dataset.path);
@@ -960,6 +1133,14 @@ function bindReadOnlyEvents() {
   lightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeLightbox);
   videoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeVideoLightbox);
   markdownLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMarkdownLightbox);
+  mediaInfoLightbox.querySelector('.modal__backdrop')?.addEventListener('click', closeMediaInfoLightbox);
+  closeMediaInfoLightboxBtn?.addEventListener('click', closeMediaInfoLightbox);
+  mediaInfoCopyPathBtn?.addEventListener('click', () => {
+    if (currentMediaInfoPath) copyMediaPath(currentMediaInfoPath);
+  });
+  mediaInfoRevealPathBtn?.addEventListener('click', () => {
+    if (currentMediaInfoPath) revealMediaPath(currentMediaInfoPath);
+  });
 
   document.querySelectorAll('[data-lightbox-nav]').forEach(btn => {
     btn.addEventListener('click', (e) => {
@@ -973,6 +1154,7 @@ function bindReadOnlyEvents() {
       closeLightbox();
       closeVideoLightbox();
       closeMarkdownLightbox();
+      closeMediaInfoLightbox();
     }
     if (e.key === 'ArrowLeft') {
       if (isMediaLightboxOpen()) navigateMediaLightbox(-1);

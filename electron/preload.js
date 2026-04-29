@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // App info
   getVersion: () => ipcRenderer.invoke('get-app-version'),
 
+  // File system actions
+  revealPath: (filePath) => ipcRenderer.invoke('reveal-path', filePath),
+  getProjectsDir: () => ipcRenderer.invoke('get-projects-dir'),
+  chooseProjectsDir: () => ipcRenderer.invoke('choose-projects-dir'),
+  createStoryboardProject: (options) => ipcRenderer.invoke('create-storyboard-project', options),
+
   // Native file dialog (for future use)
   // openFileDialog: (options) => ipcRenderer.invoke('open-file-dialog', options),
   // openFolderDialog: (options) => ipcRenderer.invoke('open-folder-dialog', options),

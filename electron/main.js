@@ -1,77 +1,201 @@
 /**
  * Electron Main Process
  *
- * This is the entry point for the Electron desktop app.
- * It spawns the Express server and opens a browser window.
+ * Starts the local Express server only after a real Storyboard Tool project
+ * has been opened or created.
  */
 
-const { app, BrowserWindow, shell, dialog } = require('electron');
+const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
+const fs = require('fs');
 
-// Keep references to prevent garbage collection
 let mainWindow = null;
 let serverProcess = null;
+let intentionalServerStop = false;
 
-// Configuration
-const SERVER_PORT = process.env.PORT || 3000;
+const SERVER_PORT = process.env.PORT || 3765;
 const isDev = process.env.NODE_ENV === 'development';
 
-/**
- * Get the path to the server.js file
- * In development: relative to project root
- * In production: inside the app resources
- */
+const DEFAULT_STORYBOARD = {
+  version: 1,
+  gridConfig: {
+    columns: 10,
+    layout: 'fixed',
+    totalSlots: 50
+  },
+  cards: []
+};
+
+const DEFAULT_COLLECTION = {
+  version: 1,
+  items: []
+};
+
+function getConfigPath() {
+  return path.join(app.getPath('userData'), 'desktop-config.json');
+}
+
+function readDesktopConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(getConfigPath(), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function writeDesktopConfig(config) {
+  fs.mkdirSync(app.getPath('userData'), { recursive: true });
+  fs.writeFileSync(getConfigPath(), JSON.stringify(config, null, 2));
+}
+
+function validateProjectDir(projectDir) {
+  const storyboardFile = path.join(projectDir, 'storyboard-data.json');
+  if (!fs.existsSync(storyboardFile)) {
+    return {
+      valid: false,
+      error: 'Choose the project folder itself. It must contain storyboard-data.json.'
+    };
+  }
+
+  try {
+    const data = JSON.parse(fs.readFileSync(storyboardFile, 'utf8'));
+    if (!Array.isArray(data.cards)) {
+      return { valid: false, error: 'storyboard-data.json is missing its cards array.' };
+    }
+  } catch (err) {
+    return { valid: false, error: `storyboard-data.json could not be read: ${err.message}` };
+  }
+
+  return { valid: true };
+}
+
+function getConfiguredProject() {
+  const config = readDesktopConfig();
+  if (!config.projectsDir || !config.activeProject) {
+    return null;
+  }
+
+  const projectDir = path.join(config.projectsDir, config.activeProject);
+  if (!validateProjectDir(projectDir).valid) {
+    return null;
+  }
+
+  return {
+    projectsDir: config.projectsDir,
+    activeProject: config.activeProject,
+    projectDir
+  };
+}
+
+function findProjectCandidates(selectedDir) {
+  try {
+    return fs.readdirSync(selectedDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => path.join(selectedDir, entry.name))
+      .filter(dir => validateProjectDir(dir).valid);
+  } catch {
+    return [];
+  }
+}
+
+function sanitizeProjectName(name) {
+  return String(name || '')
+    .trim()
+    .replace(/[<>:"/\\|?*]/g, '-')
+    .replace(/\s+/g, '_');
+}
+
+function hasLaunchProject() {
+  return Boolean(process.env.PROJECTS_DIR && process.env.STORYBOARD_PROJECT) || Boolean(getConfiguredProject());
+}
+
 function getServerPath() {
   if (isDev) {
     return path.join(__dirname, '..', 'server.js');
   }
-  // In production, the server is bundled with the app
   return path.join(process.resourcesPath, 'app', 'server.js');
 }
 
-/**
- * Get the path to the projects directory
- * Users can override this via environment variable
- */
+function getWelcomePath() {
+  return path.join(__dirname, 'welcome.html');
+}
+
 function getProjectsDir() {
   if (process.env.PROJECTS_DIR) {
     return process.env.PROJECTS_DIR;
   }
 
-  if (isDev) {
-    return path.join(__dirname, '..', '..', 'Storyboard_Projects');
+  const configuredProject = getConfiguredProject();
+  if (configuredProject) {
+    return configuredProject.projectsDir;
   }
 
-  // In production, use a folder next to the executable or in user's documents
-  const userDataPath = app.getPath('userData');
-  return path.join(userDataPath, 'Storyboard_Projects');
+  return null;
 }
 
-/**
- * Start the Express server as a child process
- */
+function getActiveProjectName() {
+  if (process.env.STORYBOARD_PROJECT) {
+    return process.env.STORYBOARD_PROJECT;
+  }
+
+  const configuredProject = getConfiguredProject();
+  return configuredProject?.activeProject || null;
+}
+
+function createProjectFiles(projectDir, initialSlots = 50) {
+  const slots = Math.max(0, Math.min(500, parseInt(initialSlots, 10) || 50));
+  const storyboard = {
+    ...DEFAULT_STORYBOARD,
+    gridConfig: {
+      ...DEFAULT_STORYBOARD.gridConfig,
+      totalSlots: slots
+    }
+  };
+
+  fs.mkdirSync(path.join(projectDir, 'shots'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'assets', 'images'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'assets', 'videos'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'characters'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'locations'), { recursive: true });
+  fs.mkdirSync(path.join(projectDir, 'objects'), { recursive: true });
+  fs.writeFileSync(path.join(projectDir, 'storyboard-data.json'), JSON.stringify(storyboard, null, 2));
+  fs.writeFileSync(path.join(projectDir, 'characters-data.json'), JSON.stringify(DEFAULT_COLLECTION, null, 2));
+  fs.writeFileSync(path.join(projectDir, 'locations-data.json'), JSON.stringify(DEFAULT_COLLECTION, null, 2));
+  fs.writeFileSync(path.join(projectDir, 'objects-data.json'), JSON.stringify(DEFAULT_COLLECTION, null, 2));
+  fs.writeFileSync(path.join(projectDir, 'shares.json'), JSON.stringify({ shares: [] }, null, 2));
+}
+
 function startServer() {
   return new Promise((resolve, reject) => {
     const serverPath = getServerPath();
     const projectsDir = getProjectsDir();
+    const activeProject = getActiveProjectName();
+
+    if (!projectsDir || !activeProject) {
+      reject(new Error('No Storyboard Tool project is selected.'));
+      return;
+    }
 
     console.log('[Electron] Starting server...');
     console.log('[Electron] Server path:', serverPath);
     console.log('[Electron] Projects dir:', projectsDir);
+    console.log('[Electron] Active project:', activeProject);
 
-    // Environment variables for the server
     const env = {
       ...process.env,
       PORT: SERVER_PORT,
       PROJECTS_DIR: projectsDir,
+      STORYBOARD_PROJECT: activeProject,
       ELECTRON_MODE: 'true',
-      // Disable Clerk auth in local mode (optional - can be enabled if needed)
       DISABLE_AUTH: process.env.DISABLE_AUTH || 'true'
     };
 
-    serverProcess = spawn('node', ['-r', 'dotenv/config', serverPath], {
-      env,
+    const nodeExecutable = isDev ? 'node' : process.execPath;
+    const nodeEnv = isDev ? env : { ...env, ELECTRON_RUN_AS_NODE: '1' };
+
+    serverProcess = spawn(nodeExecutable, ['-r', 'dotenv/config', serverPath], {
+      env: nodeEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
       cwd: path.dirname(serverPath)
     });
@@ -82,7 +206,6 @@ function startServer() {
       const output = data.toString();
       console.log('[Server]', output.trim());
 
-      // Detect when server is ready
       if (output.includes('listening') || output.includes('Server running')) {
         serverStarted = true;
         resolve();
@@ -101,38 +224,45 @@ function startServer() {
     serverProcess.on('close', (code) => {
       console.log('[Electron] Server process exited with code:', code);
       serverProcess = null;
+      const wasIntentional = intentionalServerStop;
+      intentionalServerStop = false;
 
-      // If server crashes, quit the app
-      if (mainWindow) {
+      if (mainWindow && !wasIntentional) {
         dialog.showErrorBox('Server Error', 'The server process has stopped unexpectedly.');
-        app.quit();
+        loadWelcome();
       }
     });
 
-    // Timeout if server doesn't start
     setTimeout(() => {
       if (!serverStarted) {
-        // Try anyway - server might be ready without our detection
         resolve();
       }
     }, 5000);
   });
 }
 
-/**
- * Stop the Express server
- */
 function stopServer() {
-  if (serverProcess) {
+  return new Promise((resolve) => {
+    if (!serverProcess) {
+      resolve();
+      return;
+    }
+
     console.log('[Electron] Stopping server...');
-    serverProcess.kill('SIGTERM');
-    serverProcess = null;
-  }
+    intentionalServerStop = true;
+    const processToStop = serverProcess;
+    processToStop.once('close', resolve);
+    processToStop.kill('SIGTERM');
+    setTimeout(resolve, 3000);
+  });
 }
 
-/**
- * Create the main browser window
- */
+async function restartServer() {
+  await stopServer();
+  await startServer();
+  loadApp();
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1400,
@@ -145,23 +275,15 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true
-    },
-    // Modern frameless look (optional - comment out for native title bar)
-    // frame: false,
-    // titleBarStyle: 'hiddenInset'
+    }
   });
 
-  // Load the app
-  mainWindow.loadURL(`http://localhost:${SERVER_PORT}`);
-
-  // Open DevTools in development
   if (isDev) {
     mainWindow.webContents.openDevTools();
   }
 
-  // Handle external links - open in default browser
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('http://localhost') || url.startsWith(`http://127.0.0.1`)) {
+    if (url.startsWith('http://localhost') || url.startsWith('http://127.0.0.1')) {
       return { action: 'allow' };
     }
     shell.openExternal(url);
@@ -173,30 +295,141 @@ function createWindow() {
   });
 }
 
-/**
- * App lifecycle events
- */
+function loadWelcome() {
+  if (mainWindow) {
+    mainWindow.loadFile(getWelcomePath());
+  }
+}
+
+function loadApp() {
+  if (mainWindow) {
+    mainWindow.loadURL(`http://localhost:${SERVER_PORT}`);
+  }
+}
+
+async function activateProject(projectDir) {
+  const validation = validateProjectDir(projectDir);
+  if (!validation.valid) {
+    return { success: false, error: validation.error };
+  }
+
+  const projectsDir = path.dirname(projectDir);
+  const activeProject = path.basename(projectDir);
+  const config = readDesktopConfig();
+  writeDesktopConfig({ ...config, projectsDir, activeProject });
+  await restartServer();
+
+  return { success: true, projectsDir, activeProject, projectDir };
+}
+
+ipcMain.handle('reveal-path', async (event, filePath) => {
+  if (!filePath || typeof filePath !== 'string') {
+    return { success: false, error: 'Invalid file path' };
+  }
+
+  if (!fs.existsSync(filePath)) {
+    return { success: false, error: 'File not found' };
+  }
+
+  shell.showItemInFolder(filePath);
+  return { success: true };
+});
+
+ipcMain.handle('get-projects-dir', async () => ({
+  projectsDir: getProjectsDir(),
+  activeProject: getActiveProjectName()
+}));
+
+ipcMain.handle('choose-projects-dir', async () => {
+  if (!mainWindow) {
+    return { success: false, error: 'Main window is not ready' };
+  }
+
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Open Storyboard Project Folder',
+    properties: ['openDirectory']
+  });
+
+  if (result.canceled || !result.filePaths[0]) {
+    return { success: false, canceled: true };
+  }
+
+  const projectDir = result.filePaths[0];
+  const validation = validateProjectDir(projectDir);
+  if (!validation.valid) {
+    const candidates = findProjectCandidates(projectDir);
+    if (candidates.length === 1) {
+      return activateProject(candidates[0]);
+    }
+    if (candidates.length > 1) {
+      return {
+        success: false,
+        error: `That folder contains multiple projects. Open one project folder inside it, for example: ${path.basename(candidates[0])}.`
+      };
+    }
+    return { success: false, error: validation.error };
+  }
+
+  return activateProject(projectDir);
+});
+
+ipcMain.handle('create-storyboard-project', async (event, { name, initialSlots } = {}) => {
+  if (!mainWindow) {
+    return { success: false, error: 'Main window is not ready' };
+  }
+
+  const safeName = sanitizeProjectName(name);
+  if (!safeName) {
+    return { success: false, error: 'Project name is required.' };
+  }
+
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose Where To Create The Project',
+    properties: ['openDirectory', 'createDirectory']
+  });
+
+  if (result.canceled || !result.filePaths[0]) {
+    return { success: false, canceled: true };
+  }
+
+  const projectDir = path.join(result.filePaths[0], safeName);
+  if (fs.existsSync(projectDir)) {
+    return { success: false, error: `A folder named ${safeName} already exists there.` };
+  }
+
+  createProjectFiles(projectDir, initialSlots);
+  return activateProject(projectDir);
+});
+
 app.whenReady().then(async () => {
   try {
-    await startServer();
     createWindow();
+    if (hasLaunchProject()) {
+      await startServer();
+      loadApp();
+    } else {
+      loadWelcome();
+    }
   } catch (err) {
     console.error('[Electron] Failed to initialize:', err);
     dialog.showErrorBox('Startup Error', `Failed to start the application:\n${err.message}`);
-    app.quit();
+    loadWelcome();
   }
 
   app.on('activate', () => {
-    // macOS: re-create window when dock icon is clicked
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
+      if (hasLaunchProject()) {
+        startServer().then(loadApp).catch(loadWelcome);
+      } else {
+        loadWelcome();
+      }
     }
   });
 });
 
 app.on('window-all-closed', () => {
   stopServer();
-  // On macOS, apps typically stay open until Cmd+Q
   if (process.platform !== 'darwin') {
     app.quit();
   }
@@ -206,7 +439,6 @@ app.on('before-quit', () => {
   stopServer();
 });
 
-// Handle uncaught exceptions
 process.on('uncaughtException', (err) => {
   console.error('[Electron] Uncaught exception:', err);
   stopServer();

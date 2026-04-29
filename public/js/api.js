@@ -3,6 +3,56 @@
  */
 
 const API = {
+  // ============ MEDIA UTILITIES ============
+
+  /**
+   * Resolve an app media path to a local filesystem path.
+   */
+  async resolveMediaPath(path) {
+    const response = await fetch('/api/media/resolve-path', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to resolve media path');
+    }
+    return response.json();
+  },
+
+  /**
+   * Get metadata for an app media path.
+   */
+  async getMediaMetadata(path) {
+    const response = await fetch('/api/media/metadata', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to load media metadata');
+    }
+    return response.json();
+  },
+
+  /**
+   * Copy legacy shot/version media into the stable asset pool.
+   */
+  async migrateAssetPool(dryRun = false) {
+    const response = await fetch('/api/migrate/asset-pool', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dryRun })
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to migrate legacy media');
+    }
+    return response.json();
+  },
+
   // ============ PROJECT ENDPOINTS ============
 
   /**

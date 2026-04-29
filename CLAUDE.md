@@ -108,7 +108,7 @@ npm run electron:build:linux  # Linux (.AppImage, .deb)
 ### How It Works
 
 1. Electron launches and starts the Express server as a child process
-2. A Chromium window opens pointing to `http://localhost:3000`
+2. A Chromium window opens pointing to `http://localhost:3765`
 3. The app works identically to the browser version
 4. Files are stored locally in the user's data directory
 
@@ -198,7 +198,7 @@ All API routes are in `server.js`. Key patterns:
 
 Required in `Storyboard_Tool/.env`:
 ```
-PORT=3000
+PORT=3765
 PROJECTS_DIR=../Storyboard_Projects
 STORYBOARD_PROJECT=Castlevania
 

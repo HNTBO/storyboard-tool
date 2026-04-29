@@ -41,7 +41,7 @@ const fileLock = new FileLock();
 const { setupClerkMiddleware, protectApiRoutes, getUserId } = require('./middleware/clerk-auth');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3765;
 
 // ============ MULTI-PROJECT CONFIGURATION ============
 
@@ -58,6 +58,14 @@ function getProjectDir() {
 
 function getShotsDir() {
   return path.join(getProjectDir(), 'shots');
+}
+
+function getAssetsDir() {
+  return path.join(getProjectDir(), 'assets');
+}
+
+function getBackupsDir() {
+  return path.join(getProjectDir(), 'backups');
 }
 
 function getStoryboardFile() {
@@ -465,11 +473,29 @@ app.use('/share/:token/shots', async (req, res, next) => {
   express.static(shotsDir)(req, res, next);
 });
 
+// Serve assets from shared projects
+app.use('/share/:token/assets', async (req, res, next) => {
+  const { token } = req.params;
+  const result = await findProjectByToken(token);
+
+  if (!result) {
+    return res.status(404).send('Not found');
+  }
+
+  const assetsDir = path.join(PROJECTS_DIR, result.project, 'assets');
+  express.static(assetsDir)(req, res, next);
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Dynamic shots static serving (re-evaluated per request)
 app.use('/shots', (req, res, next) => {
   express.static(getShotsDir())(req, res, next);
+});
+
+// Dynamic assets static serving (re-evaluated per request)
+app.use('/assets', (req, res, next) => {
+  express.static(getAssetsDir())(req, res, next);
 });
 
 // Dynamic characters static serving
@@ -494,6 +520,12 @@ const storage = multer.diskStorage({
     cb(null, req.uploadDir);
   },
   filename: (req, file, cb) => {
+    if (req.uploadMode === 'asset-pool') {
+      const ext = path.extname(file.originalname);
+      cb(null, `${crypto.randomBytes(8).toString('hex')}${ext}`);
+      return;
+    }
+
     // Keep original filename
     cb(null, file.originalname);
   }
@@ -556,6 +588,8 @@ async function initializeData() {
 
     // Ensure active project directory and shots folder exist
     await fs.mkdir(getShotsDir(), { recursive: true });
+    await fs.mkdir(path.join(getAssetsDir(), 'images'), { recursive: true });
+    await fs.mkdir(path.join(getAssetsDir(), 'videos'), { recursive: true });
     
     // Ensure characters, locations, and objects directories exist
     await fs.mkdir(getCharactersDir(), { recursive: true });
@@ -792,6 +826,417 @@ async function saveFileOrder(dir, filenames) {
   await fs.writeFile(orderPath, JSON.stringify(filenames, null, 2));
 }
 
+// ============ ASSET POOL HELPERS ============
+
+function getMediaJsonPath(versionDir) {
+  return path.join(versionDir, 'media.json');
+}
+
+function mediaTypeToAssetType(mediaType) {
+  return mediaType === 'images' ? 'image' : 'video';
+}
+
+function createAssetId(mediaType) {
+  const prefix = mediaType === 'images' ? 'img' : 'vid';
+  return `${prefix}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+function slugifyForAssetName(text) {
+  const slug = slugifyForFolder(text || 'Untitled');
+  return slug || 'Untitled';
+}
+
+function isAssetRef(ref) {
+  return ref && typeof ref === 'object' && ref.kind === 'asset' && typeof ref.assetId === 'string';
+}
+
+function isLegacyRef(ref) {
+  return ref && typeof ref === 'object' && ref.kind === 'legacy' && typeof ref.filename === 'string';
+}
+
+async function readVersionMediaManifest(versionDir) {
+  try {
+    const manifest = JSON.parse(await fs.readFile(getMediaJsonPath(versionDir), 'utf-8'));
+    return {
+      images: Array.isArray(manifest.images) ? manifest.images : [],
+      videos: Array.isArray(manifest.videos) ? manifest.videos : []
+    };
+  } catch {
+    return { images: [], videos: [] };
+  }
+}
+
+async function writeVersionMediaManifest(versionDir, manifest) {
+  await fs.mkdir(versionDir, { recursive: true });
+  await fs.writeFile(getMediaJsonPath(versionDir), JSON.stringify({
+    images: Array.isArray(manifest.images) ? manifest.images : [],
+    videos: Array.isArray(manifest.videos) ? manifest.videos : []
+  }, null, 2));
+}
+
+function getAssetDir(mediaType, assetId) {
+  return path.join(getAssetsDir(), mediaType, assetId);
+}
+
+async function findAssetFile(assetDir, asset) {
+  if (asset && asset.filename) {
+    return asset.filename;
+  }
+
+  const files = await fs.readdir(assetDir);
+  return files.find(file => file !== 'asset.json' && file !== 'prompt.md') || null;
+}
+
+async function readAsset(mediaType, assetId) {
+  const assetDir = getAssetDir(mediaType, assetId);
+  try {
+    const asset = JSON.parse(await fs.readFile(path.join(assetDir, 'asset.json'), 'utf-8'));
+    const filename = await findAssetFile(assetDir, asset);
+
+    if (!filename) return null;
+
+    return {
+      ...asset,
+      id: asset.id || assetId,
+      filename,
+      path: `assets/${mediaType}/${assetId}/${filename}`
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getVersionMediaRefs(versionDir, mediaType, legacyFiles) {
+  const manifest = await readVersionMediaManifest(versionDir);
+  const refs = Array.isArray(manifest[mediaType]) ? manifest[mediaType] : [];
+  const normalizedRefs = refs
+    .map(ref => {
+      if (typeof ref === 'string') {
+        return ref.startsWith('img_') || ref.startsWith('vid_')
+          ? { kind: 'asset', assetId: ref }
+          : { kind: 'legacy', filename: ref };
+      }
+      return ref;
+    })
+    .filter(ref => isAssetRef(ref) || isLegacyRef(ref));
+
+  const referencedLegacy = new Set(
+    normalizedRefs.filter(isLegacyRef).map(ref => ref.filename)
+  );
+  for (const ref of normalizedRefs) {
+    if (isAssetRef(ref) && ref.legacyFilename) {
+      referencedLegacy.add(ref.legacyFilename);
+    }
+  }
+
+  for (const filename of legacyFiles) {
+    if (!referencedLegacy.has(filename)) {
+      normalizedRefs.push({ kind: 'legacy', filename });
+    }
+  }
+
+  return normalizedRefs;
+}
+
+async function resolveVersionMediaPaths(versionDir, version, shotFolderName, mediaType, extensions) {
+  const legacyDir = path.join(versionDir, mediaType);
+  const legacyFiles = await getOrderedFilesInDir(legacyDir, extensions);
+  const refs = await getVersionMediaRefs(versionDir, mediaType, legacyFiles);
+  const paths = [];
+
+  for (const ref of refs) {
+    if (isLegacyRef(ref)) {
+      if (legacyFiles.includes(ref.filename)) {
+        paths.push(`shots/${shotFolderName}/${version}/${mediaType}/${ref.filename}`);
+      }
+      continue;
+    }
+
+    if (isAssetRef(ref)) {
+      const asset = await readAsset(mediaType, ref.assetId);
+      if (asset) {
+        paths.push(asset.path);
+      }
+    }
+  }
+
+  return paths;
+}
+
+async function getNextAssetIteration(shotId, version, mediaType) {
+  const assetRoot = path.join(getAssetsDir(), mediaType);
+  let maxIteration = 0;
+
+  try {
+    const entries = await fs.readdir(assetRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+
+      try {
+        const asset = JSON.parse(await fs.readFile(path.join(assetRoot, entry.name, 'asset.json'), 'utf-8'));
+        if (asset.shotIdAtImport === shotId && asset.versionAtImport === version) {
+          const iteration = Number(asset.iteration);
+          if (Number.isInteger(iteration) && iteration > maxIteration) {
+            maxIteration = iteration;
+          }
+        }
+      } catch { }
+    }
+  } catch { }
+
+  return maxIteration + 1;
+}
+
+async function createAssetFromUploadedFile(card, version, mediaType, uploadedFile, iteration) {
+  const assetType = mediaTypeToAssetType(mediaType);
+  const assetId = createAssetId(mediaType);
+  const ext = path.extname(uploadedFile.originalname).toLowerCase();
+  const shotSlug = slugifyForAssetName(card.title);
+  const iterationSlug = `i${String(iteration).padStart(2, '0')}`;
+  const filename = `${shotSlug}_${version}_${iterationSlug}_${assetId}${ext}`;
+  const assetDir = getAssetDir(mediaType, assetId);
+  const destinationPath = path.join(assetDir, filename);
+  const createdAt = new Date().toISOString();
+
+  await fs.mkdir(assetDir, { recursive: true });
+  await fs.rename(uploadedFile.path, destinationPath);
+
+  const asset = {
+    id: assetId,
+    type: assetType,
+    filename,
+    originalFilename: uploadedFile.originalname,
+    shotIdAtImport: card.id,
+    shotTitleAtImport: card.title,
+    versionAtImport: version,
+    iteration,
+    createdAt,
+    size: uploadedFile.size
+  };
+
+  await fs.writeFile(path.join(assetDir, 'asset.json'), JSON.stringify(asset, null, 2));
+  await fs.writeFile(path.join(assetDir, 'prompt.md'), '');
+
+  return {
+    ...asset,
+    path: `assets/${mediaType}/${assetId}/${filename}`
+  };
+}
+
+async function createAssetFromLegacyFile(card, version, mediaType, sourcePath, originalFilename, iteration, legacyOriginalPath) {
+  const assetType = mediaTypeToAssetType(mediaType);
+  const assetId = createAssetId(mediaType);
+  const ext = path.extname(originalFilename).toLowerCase();
+  const shotSlug = slugifyForAssetName(card.title);
+  const iterationSlug = `i${String(iteration).padStart(2, '0')}`;
+  const filename = `${shotSlug}_${version}_${iterationSlug}_${assetId}${ext}`;
+  const assetDir = getAssetDir(mediaType, assetId);
+  const destinationPath = path.join(assetDir, filename);
+  const createdAt = new Date().toISOString();
+  const stat = await fs.stat(sourcePath);
+
+  await fs.mkdir(assetDir, { recursive: true });
+  await fs.copyFile(sourcePath, destinationPath);
+
+  const asset = {
+    id: assetId,
+    type: assetType,
+    filename,
+    originalFilename,
+    shotIdAtImport: card.id,
+    shotTitleAtImport: card.title,
+    versionAtImport: version,
+    iteration,
+    createdAt,
+    size: stat.size,
+    migratedFromLegacy: true,
+    legacyOriginalPath
+  };
+
+  await fs.writeFile(path.join(assetDir, 'asset.json'), JSON.stringify(asset, null, 2));
+  await fs.writeFile(path.join(assetDir, 'prompt.md'), '');
+
+  return {
+    ...asset,
+    path: `assets/${mediaType}/${assetId}/${filename}`
+  };
+}
+
+async function findAssetByLegacyOriginalPath(mediaType, legacyOriginalPath) {
+  const assetRoot = path.join(getAssetsDir(), mediaType);
+
+  try {
+    const entries = await fs.readdir(assetRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+
+      try {
+        const asset = JSON.parse(await fs.readFile(path.join(assetRoot, entry.name, 'asset.json'), 'utf-8'));
+        if (asset.legacyOriginalPath === legacyOriginalPath) {
+          return { ...asset, id: asset.id || entry.name };
+        }
+      } catch { }
+    }
+  } catch { }
+
+  return null;
+}
+
+async function copyFileIfExists(sourcePath, destinationPath) {
+  try {
+    await fs.access(sourcePath);
+    await fs.mkdir(path.dirname(destinationPath), { recursive: true });
+    await fs.copyFile(sourcePath, destinationPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function createPreMigrationBackup(storyboard) {
+  const timestamp = new Date().toISOString()
+    .replace(/[:.]/g, '-')
+    .replace('T', '_')
+    .replace('Z', '');
+  const backupDir = path.join(getBackupsDir(), `pre_asset_migration_${timestamp}`);
+  const copiedFiles = [];
+  const rootFiles = [
+    'storyboard-data.json',
+    'characters-data.json',
+    'locations-data.json',
+    'objects-data.json',
+    'shares.json'
+  ];
+
+  for (const file of rootFiles) {
+    const copied = await copyFileIfExists(
+      path.join(getProjectDir(), file),
+      path.join(backupDir, file)
+    );
+    if (copied) copiedFiles.push(file);
+  }
+
+  const versionControlFiles = ['media.json', 'image_prompt.md', 'video_prompt.md'];
+  const mediaControlFiles = ['order.json'];
+
+  for (const card of storyboard.cards || []) {
+    if (!card?.id) continue;
+
+    const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : card.id);
+    const shotDir = getFolderPath(card);
+    const versions = await getVersionFolders(shotDir);
+
+    for (const file of ['notes.md', 'prompts.md']) {
+      const relativePath = path.join('shots', folderName, file);
+      const copied = await copyFileIfExists(
+        path.join(shotDir, file),
+        path.join(backupDir, relativePath)
+      );
+      if (copied) copiedFiles.push(relativePath.replace(/\\/g, '/'));
+    }
+
+    for (const version of versions) {
+      const versionDir = path.join(shotDir, version);
+      for (const file of versionControlFiles) {
+        const relativePath = path.join('shots', folderName, version, file);
+        const copied = await copyFileIfExists(
+          path.join(versionDir, file),
+          path.join(backupDir, relativePath)
+        );
+        if (copied) copiedFiles.push(relativePath.replace(/\\/g, '/'));
+      }
+
+      for (const mediaDirName of ['images', 'videos']) {
+        for (const file of mediaControlFiles) {
+          const relativePath = path.join('shots', folderName, version, mediaDirName, file);
+          const copied = await copyFileIfExists(
+            path.join(versionDir, mediaDirName, file),
+            path.join(backupDir, relativePath)
+          );
+          if (copied) copiedFiles.push(relativePath.replace(/\\/g, '/'));
+        }
+      }
+    }
+  }
+
+  const metadata = {
+    createdAt: new Date().toISOString(),
+    type: 'pre_asset_migration',
+    project: activeProject,
+    copiedFiles
+  };
+
+  await fs.mkdir(backupDir, { recursive: true });
+  await fs.writeFile(path.join(backupDir, 'backup.json'), JSON.stringify(metadata, null, 2));
+
+  return {
+    path: backupDir,
+    relativePath: path.relative(getProjectDir(), backupDir).replace(/\\/g, '/'),
+    copiedFiles: copiedFiles.length
+  };
+}
+
+async function linkAssetsToVersion(versionDir, mediaType, assets) {
+  const manifest = await readVersionMediaManifest(versionDir);
+  const legacyFiles = await getOrderedFilesInDir(
+    path.join(versionDir, mediaType),
+    mediaType === 'images' ? ['.png', '.jpg', '.jpeg', '.webp', '.gif'] : ['.mp4', '.webm', '.mov']
+  );
+  const refs = await getVersionMediaRefs(versionDir, mediaType, legacyFiles);
+
+  for (const asset of assets) {
+    refs.push({ kind: 'asset', assetId: asset.id });
+  }
+
+  manifest[mediaType] = refs;
+  await writeVersionMediaManifest(versionDir, manifest);
+}
+
+async function linkAssetRefsToVersion(versionDir, mediaType, assetRefs) {
+  const manifest = await readVersionMediaManifest(versionDir);
+  let refs = (Array.isArray(manifest[mediaType]) ? manifest[mediaType] : [])
+    .map(ref => {
+      if (typeof ref === 'string') {
+        return ref.startsWith('img_') || ref.startsWith('vid_')
+          ? { kind: 'asset', assetId: ref }
+          : { kind: 'legacy', filename: ref };
+      }
+      return ref;
+    })
+    .filter(ref => isAssetRef(ref) || isLegacyRef(ref));
+
+  for (const assetRef of assetRefs) {
+    if (assetRef.legacyFilename) {
+      refs = refs.filter(ref => !(isLegacyRef(ref) && ref.filename === assetRef.legacyFilename));
+    }
+
+    const alreadyLinked = refs.some(ref => isAssetRef(ref) && ref.assetId === assetRef.assetId);
+    if (!alreadyLinked) {
+      refs.push(assetRef);
+    }
+  }
+
+  manifest[mediaType] = refs;
+  await writeVersionMediaManifest(versionDir, manifest);
+}
+
+async function unlinkMediaFromVersion(versionDir, mediaType, filenameOrAssetId) {
+  const manifest = await readVersionMediaManifest(versionDir);
+  const refs = Array.isArray(manifest[mediaType]) ? manifest[mediaType] : [];
+
+  manifest[mediaType] = refs.filter(ref => {
+    const normalized = typeof ref === 'string'
+      ? (ref.startsWith('img_') || ref.startsWith('vid_') ? { kind: 'asset', assetId: ref } : { kind: 'legacy', filename: ref })
+      : ref;
+
+    if (isAssetRef(normalized)) return normalized.assetId !== filenameOrAssetId;
+    if (isLegacyRef(normalized)) return normalized.filename !== filenameOrAssetId;
+    return false;
+  });
+
+  await writeVersionMediaManifest(versionDir, manifest);
+}
+
 // ============ VERSION HELPERS ============
 
 const MARKDOWN_EXTENSIONS = ['.md'];
@@ -867,9 +1312,9 @@ async function getVersionData(shotDir, version, shotFolderName) {
   const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
   const videoExtensions = ['.mp4', '.webm', '.mov'];
 
-  // Use ordered retrieval to respect order.json if it exists
-  const images = await getOrderedFilesInDir(path.join(versionDir, 'images'), imageExtensions);
-  const videos = await getOrderedFilesInDir(path.join(versionDir, 'videos'), videoExtensions);
+  // Resolve both legacy files in the version folder and new asset-pool links.
+  const images = await resolveVersionMediaPaths(versionDir, version, shotFolderName, 'images', imageExtensions);
+  const videos = await resolveVersionMediaPaths(versionDir, version, shotFolderName, 'videos', videoExtensions);
   
   // Check for prompt files
   let imagePrompt = null;
@@ -885,8 +1330,8 @@ async function getVersionData(shotDir, version, shotFolderName) {
   
   return {
     version,
-    images: images.map(f => `shots/${shotFolderName}/${version}/images/${f}`),
-    videos: videos.map(f => `shots/${shotFolderName}/${version}/videos/${f}`),
+    images,
+    videos,
     hasImagePrompt: !!imagePrompt,
     hasVideoPrompt: !!videoPrompt,
     imagePrompt,
@@ -1076,7 +1521,7 @@ async function updateFolderNamesFromDisk(storyboardData) {
         console.log(`  [Sync-Quick] Updating folderName: ${card.folderName} -> ${diskFolder}`);
 
         // Update thumbnailPath to use new folder name
-        if (card.thumbnailPath) {
+        if (card.thumbnailPath && card.thumbnailPath.startsWith('shots/')) {
           card.thumbnailPath = card.thumbnailPath.replace(
             `shots/${card.folderName}`,
             `shots/${diskFolder}`
@@ -1232,7 +1677,7 @@ async function syncFoldersWithStoryboard(storyboardData) {
 
     // 6. Update all thumbnail paths for all cards
     for (const card of storyboardData.cards) {
-      if (card.thumbnailPath && card.folderName) {
+      if (card.thumbnailPath && card.folderName && card.thumbnailPath.startsWith('shots/')) {
         // Handle both versioned and legacy path structures:
         // - Versioned: shots/OLD_FOLDER/v01/images/FILE -> shots/NEW_FOLDER/v01/images/FILE
         // - Legacy: shots/OLD_FOLDER/images/FILE -> shots/NEW_FOLDER/images/FILE
@@ -1495,6 +1940,8 @@ app.post('/api/projects', async (req, res) => {
     // Create project structure
     await fs.mkdir(projectDir, { recursive: true });
     await fs.mkdir(path.join(projectDir, 'shots'), { recursive: true });
+    await fs.mkdir(path.join(projectDir, 'assets', 'images'), { recursive: true });
+    await fs.mkdir(path.join(projectDir, 'assets', 'videos'), { recursive: true });
     
     // Create data files
     await fs.writeFile(
@@ -2006,6 +2453,323 @@ function getFolderPath(card) {
   return path.join(getShotsDir(), folderName);
 }
 
+function resolveProjectRelativePath(relativePath) {
+  if (!relativePath || typeof relativePath !== 'string') {
+    return null;
+  }
+
+  const normalized = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const allowedRoots = ['assets/', 'shots/', 'characters/', 'locations/', 'objects/'];
+
+  if (!allowedRoots.some(root => normalized.startsWith(root))) {
+    return null;
+  }
+
+  const absolutePath = path.resolve(getProjectDir(), normalized);
+  const projectRoot = path.resolve(getProjectDir());
+
+  if (absolutePath !== projectRoot && !absolutePath.startsWith(projectRoot + path.sep)) {
+    return null;
+  }
+
+  return { normalized, absolutePath };
+}
+
+function csvEscape(value) {
+  if (value === null || value === undefined) return '';
+  const stringValue = String(value);
+
+  if (/[",\r\n]/.test(stringValue)) {
+    return `"${stringValue.replace(/"/g, '""')}"`;
+  }
+
+  return stringValue;
+}
+
+function getAssetIdFromRelativePath(relativePath) {
+  const parts = relativePath.split('/');
+  if (parts[0] === 'assets' && (parts[1] === 'images' || parts[1] === 'videos')) {
+    return parts[2] || '';
+  }
+  return '';
+}
+
+async function getAssetMetadataForPath(relativePath) {
+  const parts = relativePath.split('/');
+  if (parts[0] !== 'assets' || (parts[1] !== 'images' && parts[1] !== 'videos') || !parts[2]) {
+    return null;
+  }
+
+  try {
+    const metadataPath = path.join(getAssetsDir(), parts[1], parts[2], 'asset.json');
+    return JSON.parse(await fs.readFile(metadataPath, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
+// POST /api/media/resolve-path - Resolve an app media path to a local filesystem path
+app.post('/api/media/resolve-path', async (req, res) => {
+  try {
+    const resolved = resolveProjectRelativePath(req.body?.path);
+
+    if (!resolved) {
+      return res.status(400).json({ error: 'Invalid media path' });
+    }
+
+    try {
+      await fs.access(resolved.absolutePath);
+    } catch {
+      return res.status(404).json({ error: 'Media file not found' });
+    }
+
+    res.json({
+      path: resolved.normalized,
+      absolutePath: resolved.absolutePath
+    });
+  } catch (err) {
+    console.error('Error resolving media path:', err);
+    res.status(500).json({ error: 'Failed to resolve media path' });
+  }
+});
+
+// POST /api/media/metadata - Return metadata for asset-pool and legacy media paths
+app.post('/api/media/metadata', async (req, res) => {
+  try {
+    const resolved = resolveProjectRelativePath(req.body?.path);
+
+    if (!resolved) {
+      return res.status(400).json({ error: 'Invalid media path' });
+    }
+
+    try {
+      await fs.access(resolved.absolutePath);
+    } catch {
+      return res.status(404).json({ error: 'Media file not found' });
+    }
+
+    const stat = await fs.stat(resolved.absolutePath);
+    const metadata = await getAssetMetadataForPath(resolved.normalized);
+    const filename = path.basename(resolved.normalized);
+
+    res.json({
+      path: resolved.normalized,
+      absolutePath: resolved.absolutePath,
+      filename,
+      source: resolved.normalized.startsWith('assets/') ? 'asset_pool' : 'legacy_version_folder',
+      size: stat.size,
+      modifiedAt: stat.mtime.toISOString(),
+      asset: metadata || null
+    });
+  } catch (err) {
+    console.error('Error reading media metadata:', err);
+    res.status(500).json({ error: 'Failed to read media metadata' });
+  }
+});
+
+// GET /api/export/edit-manifest.csv - Export storyboard media in edit order
+app.get('/api/export/edit-manifest.csv', async (req, res) => {
+  try {
+    const storyboard = await readStoryboard();
+    const rows = [];
+    const cards = [...(storyboard.cards || [])]
+      .filter(card => card && card.id)
+      .sort((a, b) => (a.gridPosition || 0) - (b.gridPosition || 0));
+
+    for (const card of cards) {
+      const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : card.id);
+      const shotDir = getFolderPath(card);
+      const versions = await getVersionFolders(shotDir);
+
+      for (const version of versions) {
+        const versionData = await getVersionData(shotDir, version, folderName);
+        const mediaGroups = [
+          { type: 'image', paths: versionData.images || [] },
+          { type: 'video', paths: versionData.videos || [] }
+        ];
+
+        for (const group of mediaGroups) {
+          for (let index = 0; index < group.paths.length; index++) {
+            const relativePath = group.paths[index];
+            const resolved = resolveProjectRelativePath(relativePath);
+            const assetMetadata = await getAssetMetadataForPath(relativePath);
+            const filename = path.basename(relativePath);
+
+            rows.push({
+              shot_position: card.gridPosition || '',
+              shot_id: card.id,
+              shot_title: card.title || '',
+              status: card.status || '',
+              version,
+              media_type: group.type,
+              media_index: index + 1,
+              asset_id: getAssetIdFromRelativePath(relativePath),
+              filename,
+              original_filename: assetMetadata?.originalFilename || '',
+              relative_path: relativePath,
+              absolute_path: resolved?.absolutePath || '',
+              source: relativePath.startsWith('assets/') ? 'asset_pool' : 'legacy_version_folder'
+            });
+          }
+        }
+      }
+    }
+
+    const headers = [
+      'shot_position',
+      'shot_id',
+      'shot_title',
+      'status',
+      'version',
+      'media_type',
+      'media_index',
+      'asset_id',
+      'filename',
+      'original_filename',
+      'relative_path',
+      'absolute_path',
+      'source'
+    ];
+    const csv = [
+      headers.join(','),
+      ...rows.map(row => headers.map(header => csvEscape(row[header])).join(','))
+    ].join('\r\n');
+    const projectSlug = slugifyForFolder(activeProject) || 'storyboard';
+    const dateSlug = new Date().toISOString().slice(0, 10);
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${projectSlug}_edit_manifest_${dateSlug}.csv"`);
+    res.send(csv);
+  } catch (err) {
+    console.error('Error exporting edit manifest:', err);
+    res.status(500).json({ error: 'Failed to export edit manifest' });
+  }
+});
+
+// POST /api/migrate/asset-pool - Copy legacy version media into the stable asset pool
+app.post('/api/migrate/asset-pool', async (req, res) => {
+  try {
+    const dryRun = req.body?.dryRun === true || req.query.dryRun === 'true';
+    const storyboard = await readStoryboard();
+    const summary = {
+      dryRun,
+      backup: null,
+      scannedFiles: 0,
+      assetsCreated: 0,
+      existingAssetsLinked: 0,
+      alreadyLinked: 0,
+      errors: []
+    };
+    const cards = [...(storyboard.cards || [])]
+      .filter(card => card && card.id)
+      .sort((a, b) => (a.gridPosition || 0) - (b.gridPosition || 0));
+
+    if (!dryRun) {
+      summary.backup = await createPreMigrationBackup(storyboard);
+    }
+
+    for (const card of cards) {
+      const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : card.id);
+      const shotDir = getFolderPath(card);
+      const versions = await getVersionFolders(shotDir);
+
+      for (const version of versions) {
+        const versionDir = path.join(shotDir, version);
+        const mediaGroups = [
+          { mediaType: 'images', extensions: ['.png', '.jpg', '.jpeg', '.webp', '.gif'] },
+          { mediaType: 'videos', extensions: ['.mp4', '.webm', '.mov'] }
+        ];
+
+        for (const group of mediaGroups) {
+          const mediaDir = path.join(versionDir, group.mediaType);
+          const legacyFiles = await getOrderedFilesInDir(mediaDir, group.extensions);
+          if (legacyFiles.length === 0) continue;
+
+          const refs = await getVersionMediaRefs(versionDir, group.mediaType, legacyFiles);
+          const linkedLegacyPaths = new Set(
+            refs
+              .filter(isAssetRef)
+              .map(ref => ref.legacyPath)
+              .filter(Boolean)
+          );
+          const newRefs = [];
+          let nextIteration = await getNextAssetIteration(card.id, version, group.mediaType);
+
+          for (const filename of legacyFiles) {
+            const legacyRelativePath = `shots/${folderName}/${version}/${group.mediaType}/${filename}`;
+            summary.scannedFiles++;
+
+            if (linkedLegacyPaths.has(legacyRelativePath)) {
+              summary.alreadyLinked++;
+              continue;
+            }
+
+            const existingAsset = await findAssetByLegacyOriginalPath(group.mediaType, legacyRelativePath);
+            if (existingAsset) {
+              summary.existingAssetsLinked++;
+
+              if (!dryRun) {
+                newRefs.push({
+                  kind: 'asset',
+                  assetId: existingAsset.id,
+                  legacyPath: legacyRelativePath,
+                  legacyFilename: filename
+                });
+              }
+              continue;
+            }
+
+            if (dryRun) {
+              summary.assetsCreated++;
+            } else {
+              try {
+                const asset = await createAssetFromLegacyFile(
+                  card,
+                  version,
+                  group.mediaType,
+                  path.join(mediaDir, filename),
+                  filename,
+                  nextIteration,
+                  legacyRelativePath
+                );
+                nextIteration++;
+                summary.assetsCreated++;
+                newRefs.push({
+                  kind: 'asset',
+                  assetId: asset.id,
+                  legacyPath: legacyRelativePath,
+                  legacyFilename: filename
+                });
+              } catch (err) {
+                summary.errors.push({
+                  path: legacyRelativePath,
+                  error: err.message
+                });
+              }
+            }
+          }
+
+          if (!dryRun && newRefs.length > 0) {
+            await linkAssetRefsToVersion(versionDir, group.mediaType, newRefs);
+          }
+        }
+      }
+    }
+
+    if (!dryRun && summary.backup?.path) {
+      await fs.writeFile(
+        path.join(summary.backup.path, 'migration-report.json'),
+        JSON.stringify(summary, null, 2)
+      );
+    }
+
+    res.json(summary);
+  } catch (err) {
+    console.error('Error migrating media to asset pool:', err);
+    res.status(500).json({ error: 'Failed to migrate media to asset pool' });
+  }
+});
+
 // ============ VERSION ENDPOINTS ============
 
 // POST /api/shots/:id/versions - Create a new version
@@ -2213,12 +2977,13 @@ app.post('/api/shots/:id/versions/:version/upload/:mediaType', async (req, res, 
       return res.status(404).json({ error: 'Version not found' });
     }
 
-    const uploadDir = path.join(versionDir, mediaType);
+    const uploadDir = path.join(getProjectDir(), '.upload-tmp');
     await fs.mkdir(uploadDir, { recursive: true });
 
     // Set upload parameters for multer
     req.uploadDir = uploadDir;
     req.uploadType = mediaType;
+    req.uploadMode = 'asset-pool';
 
     // Process upload
     upload.array('files', 20)(req, res, async (err) => {
@@ -2227,18 +2992,46 @@ app.post('/api/shots/:id/versions/:version/upload/:mediaType', async (req, res, 
         return res.status(400).json({ error: err.message });
       }
 
-      const uploadedFiles = req.files.map(f => ({
-        filename: f.filename,
-        path: `shots/${card.folderName}/${version}/${mediaType}/${f.filename}`,
-        size: f.size
-      }));
+      try {
+        const startIteration = await getNextAssetIteration(id, version, mediaType);
+        const uploadedFiles = [];
 
-      console.log(`  Uploaded ${uploadedFiles.length} ${mediaType} to ${card.title} ${version}`);
+        for (let index = 0; index < req.files.length; index++) {
+          const asset = await createAssetFromUploadedFile(
+            card,
+            version,
+            mediaType,
+            req.files[index],
+            startIteration + index
+          );
 
-      res.json({
-        success: true,
-        files: uploadedFiles
-      });
+          uploadedFiles.push({
+            id: asset.id,
+            filename: asset.filename,
+            originalFilename: asset.originalFilename,
+            path: asset.path,
+            size: asset.size
+          });
+        }
+
+        await linkAssetsToVersion(versionDir, mediaType, uploadedFiles);
+
+        if (mediaType === 'images' && !card.thumbnailPath && uploadedFiles.length > 0) {
+          card.thumbnailPath = uploadedFiles[0].path;
+          card.updatedAt = new Date().toISOString();
+          await writeStoryboard(storyboard);
+        }
+
+        console.log(`  Uploaded ${uploadedFiles.length} ${mediaType} to asset pool for ${card.title} ${version}`);
+
+        res.json({
+          success: true,
+          files: uploadedFiles
+        });
+      } catch (assetErr) {
+        console.error('Asset creation error:', assetErr);
+        return res.status(500).json({ error: 'Failed to create asset files' });
+      }
     });
   } catch (err) {
     console.error('Error preparing upload:', err);
@@ -2301,15 +3094,30 @@ app.delete('/api/shots/:id/versions/:version/media/:type', async (req, res) => {
       return res.status(404).json({ error: 'Shot not found' });
     }
 
-    // Extract just the filename from the path
-    const filename = path.basename(filePath);
     const mediaType = type === 'image' ? 'images' : 'videos';
     const shotDir = getFolderPath(card);
+    const versionDir = path.join(shotDir, version);
+    const filename = path.basename(filePath);
+
+    if (filePath.startsWith(`assets/${mediaType}/`)) {
+      const parts = filePath.split('/');
+      const assetId = parts[2];
+
+      if (!assetId) {
+        return res.status(400).json({ error: 'Invalid asset path' });
+      }
+
+      await unlinkMediaFromVersion(versionDir, mediaType, assetId);
+      console.log(`  Unlinked ${type} asset: ${assetId} from ${card.title} ${version}`);
+      return res.json({ success: true, path: filePath, deletedFromDisk: false });
+    }
+
     const fullPath = path.join(shotDir, version, mediaType, filename);
 
     // Delete the file
     try {
       await fs.unlink(fullPath);
+      await unlinkMediaFromVersion(versionDir, mediaType, filename);
       console.log(`  Deleted ${type}: ${filename} from ${card.title} ${version}`);
       res.json({ success: true, path: filePath });
     } catch (err) {
@@ -2346,22 +3154,47 @@ app.put('/api/shots/:id/versions/:version/reorder/:mediaType', async (req, res) 
     }
 
     const shotDir = getFolderPath(card);
+    const versionDir = path.join(shotDir, version);
     const mediaDir = path.join(shotDir, version, mediaType);
 
-    // Verify all filenames exist
-    const existingFiles = await getFilesInDir(mediaDir,
+    const legacyFiles = await getFilesInDir(mediaDir,
       mediaType === 'images'
         ? ['.png', '.jpg', '.jpeg', '.webp', '.gif']
         : ['.mp4', '.webm', '.mov']
     );
+    const currentRefs = await getVersionMediaRefs(versionDir, mediaType, legacyFiles);
+    const refsByFilename = new Map();
 
-    const invalidFiles = filenames.filter(f => !existingFiles.includes(f));
+    for (const ref of currentRefs) {
+      if (isLegacyRef(ref) && legacyFiles.includes(ref.filename)) {
+        refsByFilename.set(ref.filename, ref);
+        continue;
+      }
+
+      if (isAssetRef(ref)) {
+        const asset = await readAsset(mediaType, ref.assetId);
+        if (asset) {
+          refsByFilename.set(asset.filename, ref);
+        }
+      }
+    }
+
+    const invalidFiles = filenames.filter(f => !refsByFilename.has(f));
     if (invalidFiles.length > 0) {
       return res.status(400).json({ error: `Invalid filenames: ${invalidFiles.join(', ')}` });
     }
 
-    // Save the order
-    await saveFileOrder(mediaDir, filenames);
+    const orderedRefs = filenames.map(filename => refsByFilename.get(filename));
+    const legacyOrder = orderedRefs.filter(isLegacyRef).map(ref => ref.filename);
+    const manifest = await readVersionMediaManifest(versionDir);
+
+    manifest[mediaType] = orderedRefs;
+    await writeVersionMediaManifest(versionDir, manifest);
+
+    if (legacyOrder.length > 0) {
+      await saveFileOrder(mediaDir, legacyOrder);
+    }
+
     console.log(`  Reordered ${mediaType} in ${card.title} ${version}: ${filenames.length} files`);
 
     res.json({ success: true, filenames });
@@ -2487,7 +3320,7 @@ app.put('/api/shots/:id/title', async (req, res) => {
         await fs.rename(oldShotDir, newShotDir);
 
         // Update thumbnail path if it exists
-        if (card.thumbnailPath) {
+        if (card.thumbnailPath && card.thumbnailPath.startsWith('shots/')) {
           card.thumbnailPath = card.thumbnailPath.replace(`shots/${oldFolderName}`, `shots/${newFolderName}`);
         }
 
@@ -2607,9 +3440,17 @@ app.get('/api/shots/:id/thumbnail-candidates', async (req, res) => {
     const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
 
     const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const images = await getFilesInDir(path.join(shotDir, 'images'), imageExtensions);
+    const images = (await getFilesInDir(path.join(shotDir, 'images'), imageExtensions))
+      .map(f => `shots/${folderName}/images/${f}`);
+    const versions = await getVersionFolders(shotDir);
 
-    res.json(images.map(f => `shots/${folderName}/images/${f}`));
+    for (const version of versions) {
+      const versionDir = path.join(shotDir, version);
+      const versionImages = await resolveVersionMediaPaths(versionDir, version, folderName, 'images', imageExtensions);
+      images.push(...versionImages);
+    }
+
+    res.json(images);
   } catch (err) {
     console.error('Error getting thumbnail candidates:', err);
     res.status(500).json({ error: 'Failed to get thumbnail candidates' });
@@ -2645,7 +3486,8 @@ app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
       console.log(`  Created ${latestVersion} for ${card.title} (first upload)`);
     }
     
-    const uploadDir = path.join(shotDir, latestVersion, type);
+    const versionDir = path.join(shotDir, latestVersion);
+    const uploadDir = path.join(getProjectDir(), '.upload-tmp');
 
     // Ensure directory exists
     await fs.mkdir(uploadDir, { recursive: true });
@@ -2653,6 +3495,7 @@ app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
     // Set upload parameters for multer
     req.uploadDir = uploadDir;
     req.uploadType = type;
+    req.uploadMode = 'asset-pool';
 
     // Process upload
     upload.array('files', 20)(req, res, async (err) => {
@@ -2661,19 +3504,47 @@ app.post('/api/shots/:id/upload/:type', async (req, res, next) => {
         return res.status(400).json({ error: err.message });
       }
 
-      const uploadedFiles = req.files.map(f => ({
-        filename: f.filename,
-        path: `shots/${card.folderName}/${latestVersion}/${type}/${f.filename}`,
-        size: f.size
-      }));
+      try {
+        const startIteration = await getNextAssetIteration(id, latestVersion, type);
+        const uploadedFiles = [];
 
-      console.log(`  Uploaded ${uploadedFiles.length} ${type} to ${card.title} (${latestVersion})`);
+        for (let index = 0; index < req.files.length; index++) {
+          const asset = await createAssetFromUploadedFile(
+            card,
+            latestVersion,
+            type,
+            req.files[index],
+            startIteration + index
+          );
 
-      res.json({
-        success: true,
-        files: uploadedFiles,
-        version: latestVersion
-      });
+          uploadedFiles.push({
+            id: asset.id,
+            filename: asset.filename,
+            originalFilename: asset.originalFilename,
+            path: asset.path,
+            size: asset.size
+          });
+        }
+
+        await linkAssetsToVersion(versionDir, type, uploadedFiles);
+
+        if (type === 'images' && !card.thumbnailPath && uploadedFiles.length > 0) {
+          card.thumbnailPath = uploadedFiles[0].path;
+          card.updatedAt = new Date().toISOString();
+          await writeStoryboard(storyboard);
+        }
+
+        console.log(`  Uploaded ${uploadedFiles.length} ${type} to asset pool for ${card.title} (${latestVersion})`);
+
+        res.json({
+          success: true,
+          files: uploadedFiles,
+          version: latestVersion
+        });
+      } catch (assetErr) {
+        console.error('Asset creation error:', assetErr);
+        return res.status(500).json({ error: 'Failed to create asset files' });
+      }
     });
   } catch (err) {
     console.error('Error preparing upload:', err);

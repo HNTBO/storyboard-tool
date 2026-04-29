@@ -28,6 +28,7 @@
   "build": {
     "appId": "com.storyboard.tool",
     "productName": "Storyboard Tool",
+    "asar": false,
     "directories": {
       "output": "dist-electron"
     },
@@ -38,15 +39,6 @@
       "middleware/**/*",
       "package.json",
       "node_modules/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "../Storyboard_Projects",
-        "to": "Storyboard_Projects",
-        "filter": [
-          "**/*"
-        ]
-      }
     ],
     "win": {
       "target": [

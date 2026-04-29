@@ -31,6 +31,9 @@
       <button id="snapshots-btn" class="icon-btn" title="Snapshots">
         <i data-lucide="camera"></i>
       </button>
+      <button id="export-manifest-btn" class="icon-btn" title="Export edit manifest">
+        <i data-lucide="download"></i>
+      </button>
       <button id="share-btn" class="icon-btn" title="Share">
         <i data-lucide="send"></i>
       </button>
@@ -232,6 +235,16 @@
               <div id="project-list-container" class="settings-project-list">
                 <!-- Projects will be rendered here -->
               </div>
+            </div>
+            <div class="settings-group" id="projects-folder-settings" style="display: none;">
+              <label class="settings-label">Open Storyboard Project</label>
+              <p class="settings-hint" id="projects-folder-path"></p>
+              <button id="choose-projects-folder-btn" class="btn btn--secondary">Open Project Folder</button>
+            </div>
+            <div class="settings-group">
+              <label class="settings-label">Media Assets</label>
+              <p class="settings-hint">Copy existing version-folder media into the stable asset pool and link it through media.json. Original files stay in place.</p>
+              <button id="migrate-assets-btn" class="btn btn--secondary">Migrate Legacy Media</button>
             </div>
           </div>
           <!-- Visibility Tab -->
