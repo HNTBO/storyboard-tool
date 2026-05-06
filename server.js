@@ -42,6 +42,10 @@ const { setupClerkMiddleware, protectApiRoutes, getUserId } = require('./middlew
 
 const app = express();
 const PORT = process.env.PORT || 3765;
+const AGENT_LAN_MODE = process.env.AGENT_LAN_MODE === 'true';
+const AGENT_API_TOKEN = process.env.AGENT_API_TOKEN || '';
+const AGENT_ALLOWED_ORIGIN = process.env.AGENT_ALLOWED_ORIGIN || '';
+const SERVER_HOST = process.env.STORYBOARD_HOST || process.env.HOST || (AGENT_LAN_MODE ? '0.0.0.0' : '127.0.0.1');
 
 // ============ MULTI-PROJECT CONFIGURATION ============
 
@@ -98,6 +102,69 @@ function getLocationsDataFile() {
 
 function getObjectsDataFile() {
   return path.join(getProjectDir(), 'objects-data.json');
+}
+
+function getBearerToken(req) {
+  const authorization = req.get('authorization') || '';
+  if (!authorization.toLowerCase().startsWith('bearer ')) {
+    return null;
+  }
+  return authorization.slice(7).trim();
+}
+
+function isValidAgentToken(token) {
+  if (!AGENT_API_TOKEN || !token) {
+    return false;
+  }
+
+  const expected = Buffer.from(AGENT_API_TOKEN);
+  const actual = Buffer.from(token);
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+function applyAgentCors(req, res) {
+  if (!AGENT_ALLOWED_ORIGIN) {
+    return;
+  }
+
+  const origin = req.get('origin');
+  if (origin && origin === AGENT_ALLOWED_ORIGIN) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Agent-Api-Token');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+  }
+}
+
+function requireAgentApiToken(req, res, next) {
+  applyAgentCors(req, res);
+
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+
+  if (!AGENT_API_TOKEN) {
+    return res.status(503).json({
+      ok: false,
+      error: {
+        code: 'AGENT_API_TOKEN_REQUIRED',
+        message: 'Set AGENT_API_TOKEN before using the Openclaw agent API.'
+      }
+    });
+  }
+
+  const token = req.get('x-agent-api-token') || getBearerToken(req);
+  if (!isValidAgentToken(token)) {
+    return res.status(401).json({
+      ok: false,
+      error: {
+        code: 'AGENT_API_UNAUTHORIZED',
+        message: 'A valid agent API token is required.'
+      }
+    });
+  }
+
+  next();
 }
 
 // ============ SHARE TOKEN HELPERS ============
@@ -391,6 +458,170 @@ app.get('/api/share/:token/objects', async (req, res) => {
 });
 
 // ============ API ROUTE PROTECTION ============
+
+// Openclaw/local-agent API. These routes use token auth instead of browser auth
+// because the caller is expected to be a local network agent, not a logged-in UI.
+app.use('/api/agent', requireAgentApiToken);
+
+app.get('/api/agent/health', async (req, res) => {
+  res.json({
+    ok: true,
+    data: {
+      app: 'Storyboard Tool',
+      activeProject,
+      projectsDir: PROJECTS_DIR,
+      lanMode: AGENT_LAN_MODE,
+      host: SERVER_HOST
+    }
+  });
+});
+
+app.get('/api/agent/project', async (req, res) => {
+  try {
+    const [storyboard, characters, locations, objects] = await Promise.all([
+      readStoryboard(),
+      readCharacters(),
+      readLocations(),
+      readObjects()
+    ]);
+
+    res.json({
+      ok: true,
+      data: {
+        project: activeProject,
+        projectDir: getProjectDir(),
+        storyboard,
+        entities: {
+          characters,
+          locations,
+          objects
+        }
+      }
+    });
+  } catch (err) {
+    console.error('[Agent API] Failed to read project:', err);
+    res.status(500).json({
+      ok: false,
+      error: {
+        code: 'AGENT_PROJECT_READ_FAILED',
+        message: 'Failed to read active project data.'
+      }
+    });
+  }
+});
+
+app.post('/api/agent/storyboard/cards/reorder', async (req, res) => {
+  try {
+    const { orderedIds, positions, metadata = {} } = req.body;
+    const storyboard = await readStoryboard();
+    const cardMap = new Map(storyboard.cards.map(card => [card.id, card]));
+
+    if (positions !== undefined) {
+      if (!Array.isArray(positions)) {
+        return res.status(400).json({
+          ok: false,
+          error: {
+            code: 'AGENT_INVALID_POSITIONS',
+            message: 'positions must be an array of { id, gridPosition }.'
+          }
+        });
+      }
+
+      const seen = new Set();
+      for (const item of positions) {
+        if (!item || typeof item.id !== 'string' || !Number.isInteger(item.gridPosition) || item.gridPosition < 0) {
+          return res.status(400).json({
+            ok: false,
+            error: {
+              code: 'AGENT_INVALID_POSITION_ITEM',
+              message: 'Each position item must include id and a non-negative integer gridPosition.'
+            }
+          });
+        }
+        if (!cardMap.has(item.id)) {
+          return res.status(404).json({
+            ok: false,
+            error: {
+              code: 'AGENT_CARD_NOT_FOUND',
+              message: `Storyboard card not found: ${item.id}`
+            }
+          });
+        }
+        if (seen.has(item.id)) {
+          return res.status(400).json({
+            ok: false,
+            error: {
+              code: 'AGENT_DUPLICATE_CARD_ID',
+              message: `Duplicate card id: ${item.id}`
+            }
+          });
+        }
+        seen.add(item.id);
+      }
+
+      for (const item of positions) {
+        cardMap.get(item.id).gridPosition = item.gridPosition;
+      }
+    } else if (orderedIds !== undefined) {
+      if (!Array.isArray(orderedIds) || !orderedIds.every(id => typeof id === 'string')) {
+        return res.status(400).json({
+          ok: false,
+          error: {
+            code: 'AGENT_INVALID_ORDERED_IDS',
+            message: 'orderedIds must be an array of card id strings.'
+          }
+        });
+      }
+
+      const seen = new Set();
+      orderedIds.forEach((id, index) => {
+        if (!cardMap.has(id)) {
+          throw Object.assign(new Error(`Storyboard card not found: ${id}`), { statusCode: 404, code: 'AGENT_CARD_NOT_FOUND' });
+        }
+        if (seen.has(id)) {
+          throw Object.assign(new Error(`Duplicate card id: ${id}`), { statusCode: 400, code: 'AGENT_DUPLICATE_CARD_ID' });
+        }
+        seen.add(id);
+        cardMap.get(id).gridPosition = index + 1;
+      });
+    } else {
+      return res.status(400).json({
+        ok: false,
+        error: {
+          code: 'AGENT_REORDER_BODY_REQUIRED',
+          message: 'Provide positions or orderedIds.'
+        }
+      });
+    }
+
+    if (!metadata.dryRun) {
+      await syncFoldersWithStoryboard(storyboard);
+      await writeStoryboard(storyboard);
+    }
+
+    console.log(`[Agent API] Reordered storyboard cards for ${activeProject}${metadata.dryRun ? ' (dry run)' : ''}`);
+    res.json({
+      ok: true,
+      data: {
+        dryRun: Boolean(metadata.dryRun),
+        cards: storyboard.cards
+      }
+    });
+  } catch (err) {
+    const statusCode = err.statusCode || 500;
+    const code = err.code || 'AGENT_STORYBOARD_REORDER_FAILED';
+    if (statusCode >= 500) {
+      console.error('[Agent API] Failed to reorder storyboard cards:', err);
+    }
+    res.status(statusCode).json({
+      ok: false,
+      error: {
+        code,
+        message: err.message || 'Failed to reorder storyboard cards.'
+      }
+    });
+  }
+});
 
 // Protect all /api/* routes except /api/share/* and /api/config
 app.use('/api', protectApiRoutes);
@@ -4803,12 +5034,13 @@ app.put('/api/objects/reorder', async (req, res) => {
 // Start server
 initializeData().then(async () => {
   // await initializeWatchers(); // Watchers not implemented, using upload logic instead
-  app.listen(PORT, () => {
+  app.listen(PORT, SERVER_HOST, () => {
     console.log(`\n  Storyboard Tool`);
     console.log(`  ─────────────────────────────`);
-    console.log(`  Running at: http://localhost:${PORT}`);
+    console.log(`  Running at: http://${SERVER_HOST}:${PORT}`);
     console.log(`  Active project: ${activeProject}`);
     console.log(`  Projects dir: ${PROJECTS_DIR}`);
+    console.log(`  Agent LAN mode: ${AGENT_LAN_MODE ? 'enabled' : 'disabled'}`);
     console.log(`  Press Ctrl+C to stop\n`);
   });
 });

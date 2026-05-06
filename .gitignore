@@ -4,6 +4,9 @@ node_modules/
 # Build output
 dist-electron/
 
+# Local source assets
+assets/
+
 # Project data (shots, images, videos - too large for git)
 shots/
 data/

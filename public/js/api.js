@@ -1,6 +1,14 @@
+// @ts-check
+
 /**
  * API Helper Functions for Storyboard Tool
  */
+
+/** @typedef {import("../../src/shared/api-types").ProjectsResponse} ProjectsResponse */
+/** @typedef {import("../../src/shared/api-types").CreateProjectResponse} CreateProjectResponse */
+/** @typedef {import("../../src/shared/api-types").RenameProjectResponse} RenameProjectResponse */
+/** @typedef {import("../../src/shared/api-types").StoryboardResponse} StoryboardResponse */
+/** @typedef {import("../../src/shared/api-types").EntityCollectionResponse} EntityCollectionResponse */
 
 const API = {
   // ============ MEDIA UTILITIES ============
@@ -57,6 +65,7 @@ const API = {
 
   /**
    * Get all projects and active project
+   * @returns {Promise<ProjectsResponse>}
    */
   async getProjects() {
     const response = await fetch('/api/projects');
@@ -68,6 +77,9 @@ const API = {
 
   /**
    * Create a new project
+   * @param {string} name
+   * @param {number} [initialSlots]
+   * @returns {Promise<CreateProjectResponse>}
    */
   async createProject(name, initialSlots = 50) {
     const response = await fetch('/api/projects', {
@@ -84,6 +96,8 @@ const API = {
 
   /**
    * Switch to a different project
+   * @param {string} name
+   * @returns {Promise<{ success: boolean, active: string }>}
    */
   async switchProject(name) {
     const response = await fetch('/api/projects/active', {
@@ -99,6 +113,8 @@ const API = {
 
   /**
    * Delete a project
+   * @param {string} name
+   * @returns {Promise<{ success: boolean }>}
    */
   async deleteProject(name) {
     const response = await fetch(`/api/projects/${encodeURIComponent(name)}`, {
@@ -113,6 +129,9 @@ const API = {
 
   /**
    * Rename a project
+   * @param {string} oldName
+   * @param {string} newName
+   * @returns {Promise<RenameProjectResponse>}
    */
   async renameProject(oldName, newName) {
     const response = await fetch(`/api/projects/${encodeURIComponent(oldName)}`, {
@@ -131,6 +150,7 @@ const API = {
 
   /**
    * Fetch the entire storyboard data
+   * @returns {Promise<StoryboardResponse>}
    */
   async getStoryboard() {
     const response = await fetch('/api/storyboard');
@@ -142,6 +162,8 @@ const API = {
 
   /**
    * Save the entire storyboard data
+   * @param {StoryboardResponse} data
+   * @returns {Promise<{ success: boolean }>}
    */
   async saveStoryboard(data) {
     const response = await fetch('/api/storyboard', {
@@ -610,6 +632,7 @@ const API = {
 
   /**
    * Get all characters
+   * @returns {Promise<EntityCollectionResponse>}
    */
   async getCharacters() {
     const response = await fetch('/api/characters');
@@ -762,6 +785,7 @@ const API = {
 
   /**
    * Get all locations
+   * @returns {Promise<EntityCollectionResponse>}
    */
   async getLocations() {
     const response = await fetch('/api/locations');
@@ -914,6 +938,7 @@ const API = {
 
   /**
    * Get all objects
+   * @returns {Promise<EntityCollectionResponse>}
    */
   async getObjects() {
     const response = await fetch('/api/objects');

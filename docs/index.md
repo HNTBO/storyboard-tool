@@ -43,6 +43,9 @@ Step-by-step instructions for common tasks:
 | [[guides/authentication\|Authentication]] | Nginx Basic Auth and Clerk setup |
 | [[guides/syncthing-setup\|Syncthing Setup]] | File sync between PC and VPS |
 | [[guides/excalidraw-setup\|Excalidraw Setup]] | Self-hosted Excalidraw |
+| [[guides/typescript-migration-plan\|TypeScript Migration Plan]] | Gradual migration from JavaScript to TypeScript |
+| [[guides/openclaw-agent-api\|Openclaw Agent API]] | LAN API setup for Openclaw on the Mac Mini |
+| [[guides/dependency-security-remediation\|Dependency Security Remediation]] | Plan for npm audit fixes and Electron upgrades |
 
 ---
 
