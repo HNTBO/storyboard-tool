@@ -41,7 +41,7 @@ const fileLock = new FileLock();
 const { setupClerkMiddleware, protectApiRoutes, getUserId } = require('./middleware/clerk-auth');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3765;
 const AGENT_LAN_MODE = process.env.AGENT_LAN_MODE === 'true';
 const AGENT_API_TOKEN = process.env.AGENT_API_TOKEN || '';
 const AGENT_ALLOWED_ORIGIN = process.env.AGENT_ALLOWED_ORIGIN || '';

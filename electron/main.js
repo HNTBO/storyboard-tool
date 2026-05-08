@@ -14,7 +14,7 @@ let mainWindow = null;
 let serverProcess = null;
 let intentionalServerStop = false;
 
-const SERVER_PORT = process.env.PORT || 3000;
+const SERVER_PORT = process.env.PORT || 3765;
 const isDev = process.env.NODE_ENV === 'development';
 
 const DEFAULT_STORYBOARD = {

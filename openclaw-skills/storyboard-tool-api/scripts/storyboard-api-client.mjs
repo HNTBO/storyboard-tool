@@ -8,7 +8,7 @@ const baseUrl = (process.env.STORYBOARD_API_BASE_URL || '').replace(/\/$/, '');
 const token = process.env.STORYBOARD_AGENT_TOKEN || process.env.AGENT_API_TOKEN || '';
 
 if (!baseUrl) {
-  console.error('Set STORYBOARD_API_BASE_URL, for example http://192.168.1.42:3000');
+  console.error('Set STORYBOARD_API_BASE_URL, for example http://192.168.1.42:3765');
   process.exit(2);
 }
 
