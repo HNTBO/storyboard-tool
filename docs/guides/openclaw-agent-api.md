@@ -34,14 +34,14 @@ Use the IPv4 address on the active network adapter, for example `192.168.1.42`.
 Configure the Openclaw skill/client with:
 
 ```bash
-export STORYBOARD_API_BASE_URL=http://<pc-lan-ip>:3765
+export STORYBOARD_API_BASE_URL=http://<pc-lan-ip>:3000
 export STORYBOARD_AGENT_TOKEN=<same-token>
 ```
 
 Example:
 
 ```bash
-export STORYBOARD_API_BASE_URL=http://192.168.1.42:3765
+export STORYBOARD_API_BASE_URL=http://192.168.1.42:3000
 export STORYBOARD_AGENT_TOKEN='<strong-token>'
 ```
 
@@ -129,7 +129,7 @@ If the skill CLI expects a local Mac path, copy the folder to the Mac Mini first
 On the Mac Mini, set:
 
 ```bash
-export STORYBOARD_API_BASE_URL=http://192.168.1.42:3765
+export STORYBOARD_API_BASE_URL=http://192.168.1.42:3000
 export STORYBOARD_AGENT_TOKEN='change-this-to-a-long-private-token'
 ```
 

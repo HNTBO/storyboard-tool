@@ -1037,8 +1037,8 @@ Steps:
        host: "127.0.0.1",
        port: 5173,
        proxy: {
-         "/api": "http://127.0.0.1:3765",
-         "/share": "http://127.0.0.1:3765"
+         "/api": "http://127.0.0.1:3000",
+         "/share": "http://127.0.0.1:3000"
        }
      }
    });
@@ -1253,7 +1253,7 @@ Steps:
 5. Update Openclaw skill/client documentation.
    - Installation location on the Mac Mini.
    - Required environment variables or local config file.
-   - API base URL format, for example `http://<pc-lan-ip>:3765`.
+   - API base URL format, for example `http://<pc-lan-ip>:3000`.
    - Token setup and rotation.
    - Smoke-test command against the PC-hosted app.
 

@@ -14,7 +14,7 @@ The Storyboard Tool owns the project JSON and media folders. Do not edit those f
 Set these values in the Openclaw environment or local skill configuration:
 
 ```bash
-STORYBOARD_API_BASE_URL=http://<pc-lan-ip>:3765
+STORYBOARD_API_BASE_URL=http://<pc-lan-ip>:3000
 STORYBOARD_AGENT_TOKEN=<token configured on the PC>
 ```
 
@@ -27,7 +27,7 @@ $env:STORYBOARD_HOST='0.0.0.0'
 npm run dev
 ```
 
-Use the PC's actual LAN IP in `STORYBOARD_API_BASE_URL`, for example `http://192.168.1.42:3765`.
+Use the PC's actual LAN IP in `STORYBOARD_API_BASE_URL`, for example `http://192.168.1.42:3000`.
 
 ## Available Helper
 
