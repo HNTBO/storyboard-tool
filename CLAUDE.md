@@ -23,8 +23,7 @@ Castlevania/
 │   │   ├── preload.js            # Preload script
 │   │   └── icons/                # App icons
 │   ├── docs/                     # Documentation hub
-│   ├── draw_api/                 # Separate: JSON file storage API
-│   └── draw_web/                 # Separate: Excalidraw drawing tool
+│   └── openclaw-skills/          # Project-local Openclaw API skill
 │
 ├── Storyboard_Projects/          # DATA DIRECTORY
 │   └── {ProjectName}/            # Per-project folders
@@ -60,9 +59,8 @@ Castlevania/
 - **Libraries:** Sortable.js for drag-and-drop
 - **Pages:** Separate HTML files per feature area
 
-### Separate Services
-- **draw_api/** - Minimal Node.js server for JSON file storage (port 3101)
-- **draw_web/** - Vite + React wrapper for Excalidraw
+### Agent Integration
+- **openclaw-skills/storyboard-tool-api/** - Skill/client for Openclaw LAN/Tailscale API access
 
 ## Development Commands
 
@@ -73,8 +71,8 @@ npm start           # or: node server.js
 # Development with auto-restart
 npm run dev         # Uses nodemon
 
-# Run all services with Docker
-docker-compose up
+# Run quality checks
+npm run check
 ```
 
 ## Electron Desktop App
@@ -112,16 +110,16 @@ npm run electron:build:linux  # Linux (.AppImage, .deb)
 3. The app works identically to the browser version
 4. Files are stored locally in the user's data directory
 
-### Local vs Cloud
+### Local and Trusted Network Access
 
-| Feature | Local (Electron) | Cloud (VPS) |
-|---------|------------------|-------------|
-| Primary use | Yes | Yes |
-| Share links | No* | Yes |
-| File access | Direct on disk | Via browser |
-| Auth required | Optional | Yes (Clerk) |
+| Feature | Local/Electron | LAN/Tailscale |
+|---------|----------------|---------------|
+| Primary use | Yes | Agent/device testing |
+| Share links | Local only | Private-network only |
+| File access | Direct through app | Through app API |
+| Auth required | Optional browser auth, agent token for `/api/agent/*` | Agent token required |
 
-*Share links require a publicly accessible server. For local use, consider export/import workflows instead.
+Do not expose the local server directly to the public internet. Use a trusted LAN or Tailscale-style private network for remote agent testing.
 
 ## Key Files Reference
 
@@ -264,7 +262,6 @@ Shot folders follow the pattern `{position}_{title_slug}_{id}`. Multiple operati
 
 See `TODOs/` folder:
 - `TODO-clerk-implementation.md` - Authentication refinements
-- `TODO-excalidraw-migration.md` - Drawing tool integration
 - `TODO-later.md` - Future enhancements
 
 ## Working in This Repository

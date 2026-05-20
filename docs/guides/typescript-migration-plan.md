@@ -128,7 +128,6 @@ Network exposure model:
 Out of scope:
 
 - Public internet hosting.
-- VPS deployment.
 - Cloud multi-user access.
 - Opening the API to unauthenticated clients outside the trusted local environment.
 

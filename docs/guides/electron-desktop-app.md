@@ -15,7 +15,7 @@ Your web app runs inside this bundle, appearing as a native desktop application.
 | Benefit | Description |
 |---------|-------------|
 | **Local files** | Direct access to project files on your computer |
-| **No VPS needed** | Run entirely on your machine |
+| **Local-first** | Run entirely on your machine |
 | **Offline capable** | Works without internet (except for AI API calls) |
 | **Native feel** | Desktop window, taskbar icon, file associations |
 | **Same codebase** | No code changes needed from web version |
@@ -37,16 +37,15 @@ Your web app runs inside this bundle, appearing as a native desktop application.
 │  ┌─────────────────────────────────────┐ │
 │  │       Express Server                │ │
 │  │  (server.js - child process)        │ │
-│  │  - Same as web deployment           │ │
 │  │  - Serves API + static files        │ │
-│  │  - Runs on localhost:3000           │ │
+│  │  - Runs on localhost:3765           │ │
 │  └─────────────────────────────────────┘ │
 │                    │                     │
 │                    ▼                     │
 │  ┌─────────────────────────────────────┐ │
 │  │       Renderer Process              │ │
 │  │  (Chromium browser window)          │ │
-│  │  - Loads http://localhost:3000      │ │
+│  │  - Loads http://localhost:3765      │ │
 │  │  - Your web UI runs here            │ │
 │  └─────────────────────────────────────┘ │
 └─────────────────────────────────────────┘
@@ -122,7 +121,7 @@ The Electron app respects these environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PORT` | 3000 | Server port |
+| `PORT` | 3765 | Server port |
 | `PROJECTS_DIR` | User data folder | Where projects are stored |
 | `DISABLE_AUTH` | true (Electron) | Skip Clerk authentication |
 | `NODE_ENV` | production | Set to `development` for DevTools |
@@ -204,7 +203,7 @@ Share links don't work in local mode because `localhost` is not accessible from 
 
 1. **Export/Import** (planned) - Package project as zip for transfer
 2. **Temporary tunnels** - Use ngrok/Cloudflare Tunnel for temporary public URL
-3. **Hybrid** - Keep VPS deployment for sharing, use Electron for daily work
+3. **Trusted private access** - Use Tailscale or another private network when another device needs temporary access
 
 ### File Paths
 
@@ -217,7 +216,7 @@ The Electron app adjusts paths automatically:
 
 ### App won't start
 
-1. Check if port 3000 is already in use
+1. Check if port 3765 is already in use
 2. Try running `npm start` first to verify server works
 3. Check console output for errors
 
@@ -290,4 +289,4 @@ Without signing:
 - Add custom app icon (see `electron/icons/README.md`)
 - Configure auto-updates for easy distribution
 - Consider code signing for production release
-- Implement export/import for sharing without VPS
+- Implement export/import for sharing complete projects

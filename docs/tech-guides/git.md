@@ -82,46 +82,7 @@ shots/
 Thumbs.db
 ```
 
-## VPS Deploy Keys
-
-For servers to pull without password prompts:
-
-```bash
-# On VPS: Generate SSH key
-ssh-keygen -t ed25519 -C "vps-deploy"
-
-# Just press Enter when prompted for filename (uses default)
-# Press Enter again for no passphrase (or set one for extra security)
-
-# Copy public key
-cat ~/.ssh/id_ed25519.pub
-```
-
-### Key Format
-
-The output looks like this (use the entire line):
-
-```
-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB5vqhM1snopDsgoT6oo0n17+aAjQTC5UpgZghUHa6LB vps-deploy
-```
-
-| Part | Example | Purpose |
-|------|---------|---------|
-| Key type | `ssh-ed25519` | Algorithm used |
-| Key data | `AAAAC3NzaC1l...` | The actual public key |
-| Comment | `vps-deploy` | Your label (from `-C` flag) |
-
-**Use all three parts together** when adding to GitHub.
-
-### Adding to GitHub
-
-1. Go to your repo → **Settings** → **Deploy keys** → **Add deploy key**
-2. Give it a title (e.g., "VPS Production")
-3. Paste the entire public key line
-4. Leave "Allow write access" unchecked (read-only is safer)
-5. Click **Add key**
-
-### Switch Remote to SSH
+## SSH Remotes
 
 ```bash
 # Check current remote
@@ -145,5 +106,4 @@ git stash pop                          # Restore changes
 ```
 
 ## Related
-
-- [[vps-deployment]] — Using Git to deploy to VPS
+- [[../guides/typescript-migration-plan]] — Migration workflow

@@ -13,7 +13,7 @@ When folders are named after shot titles (e.g., `mirror-reflection/`), renaming 
 - Thumbnail references
 - Any external links to the folder
 
-Syncthing solves this with "folder IDs" - abstract identifiers that never change even when the visible name changes.
+File-sync tools often solve this with stable folder IDs: abstract identifiers that never change even when the visible name changes.
 
 ## Solution: Stable UUID + Human-Readable Name
 

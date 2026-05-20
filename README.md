@@ -1,28 +1,54 @@
 # Storyboard Tool
 
-## VPS Update Commands
+Visual storyboard canvas for AI-assisted video production.
 
-Use these commands on the VPS to pull the latest code and restart the app:
+## Development
 
-```bash
-cd /var/www/storyboard
-git checkout stable
-git pull origin stable
-docker compose up -d --build
+```powershell
+npm install
+npm run dev
 ```
 
-## Notes
+The local server uses port `3765` by default:
 
-- The path is `/var/www/storyboard`, not `/www/storyboard`.
-- The modern Docker command is `docker compose`, not `docker compose -up`.
-- `-d` runs the containers in the background.
-- `--build` rebuilds the `storyboard` image after pulling new code.
-
-## Quick Checks
-
-```bash
-docker compose ps
-docker compose logs -f storyboard
+```text
+http://127.0.0.1:3765
 ```
 
-If you deploy a branch other than `stable`, replace `stable` in the `git checkout` and `git pull` commands.
+## Electron
+
+```powershell
+npm run electron:dev
+```
+
+Build packaged desktop artifacts only at release checkpoints:
+
+```powershell
+npm run electron:build:win
+```
+
+## Openclaw LAN API
+
+For agent testing from another trusted device or Tailscale peer:
+
+```powershell
+$env:AGENT_LAN_MODE='true'
+$env:AGENT_API_TOKEN='<long-token>'
+$env:STORYBOARD_HOST='0.0.0.0'
+npm run dev
+```
+
+Then configure Openclaw with:
+
+```text
+STORYBOARD_API_BASE_URL=http://<pc-lan-or-tailscale-ip>:3765
+STORYBOARD_AGENT_TOKEN=<same-token>
+```
+
+Do not expose port `3765` directly to the public internet. Use a trusted LAN or Tailscale-style private network.
+
+## Checks
+
+```powershell
+npm run check
+```

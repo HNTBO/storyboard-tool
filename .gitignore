@@ -23,6 +23,3 @@ npm-debug.log*
 .env
 .env.local
 nul
-
-# Local task-tracking workspace
-.beads/

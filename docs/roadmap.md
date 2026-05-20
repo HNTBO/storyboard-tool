@@ -82,26 +82,26 @@ Storyboard_Projects/       # Project data (separate, not in app repo)
 
 ---
 
-## Phase 4: Hosting (Hetzner VPS)
-**Goal:** Run on external server, accessible to clients
+## Phase 4: Local Agent API
+**Goal:** Let Openclaw use the same app operations as the UI over a trusted LAN or Tailscale connection.
 
 ### Setup
-- Hetzner VPS (Germany datacenter, ~4-5€/month)
-- Ubuntu Linux with Node.js
-- PM2 for process management (auto-restart, logs)
-- Project files synced to server (rsync or git-based deploy)
+- Main PC owns the app, project data, and media.
+- The app runs on the dedicated local port `3765`.
+- LAN/Tailscale mode is explicit and requires an API token.
+- Openclaw calls `/api/agent/*` endpoints instead of editing JSON/media files directly.
 
-### Deployment Flow
-1. Push code to GitHub
-2. SSH to server, pull changes
-3. PM2 restarts the app
-4. (Future: automate with GitHub Actions)
+### Flow
+1. Start the app on the PC with `AGENT_LAN_MODE=true`.
+2. Configure Openclaw with the PC LAN or Tailscale URL.
+3. Probe health and project state.
+4. Use dry-run mutations before real writes.
 
 ---
 
 ## Decisions Made
 - [x] Snapshots: metadata only (JSON), not media files
-- [x] Hosting: Hetzner VPS (EU datacenter)
+- [x] Agent access: trusted LAN/Tailscale API
 - [x] Projects: stored in sibling folder `../Storyboard_Projects/`
 - [x] Client sharing: link-based tokens (no login)
 - [x] Dev/prod separation: deferred (not needed yet)

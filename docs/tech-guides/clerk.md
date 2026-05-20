@@ -101,12 +101,10 @@ CLERK_SECRET_KEY=sk_test_...       # Backend (secret!)
 
 | Approach | Use when... |
 |----------|-------------|
-| **Nginx Basic Auth** | Just need to lock the door, don't care who |
-| **Clerk** | App needs to know who's logged in |
-| **DIY** | Want full control, learning exercise |
+| **Clerk** | App needs browser user accounts or session-aware UI |
+| **Agent token** | Openclaw or another trusted local agent calls `/api/agent/*` |
+| **DIY** | You want full control and accept the maintenance cost |
 
 ## Related
 
-- [[authentication]] — Comparison of auth approaches
 - [[express]] — Clerk integrates as Express middleware
-- [[nginx]] — Can use Basic Auth instead for simple cases
