@@ -45,6 +45,7 @@
       "public/**/*",
       "server.js",
       "middleware/**/*",
+      "openclaw-skills/**/*",
       "package.json",
       "node_modules/**/*"
     ],
@@ -72,10 +73,14 @@
       "category": "Graphics"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
+      "perMachine": false,
+      "installerIcon": "electron/icons/icon.ico",
+      "uninstallerIcon": "electron/icons/icon.ico",
+      "installerHeaderIcon": "electron/icons/icon.ico",
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "shortcutName": "Storyboard Tool"
     }
   }
 }

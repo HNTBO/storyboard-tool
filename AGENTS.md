@@ -49,7 +49,9 @@ Storyboard_Projects/{ProjectName}/
 
 The primary app experience can run through Electron. Electron starts the Express backend, opens the Storyboard Tool UI, and stores files through the configured project location.
 
-OpenClaw integration is part of the app's supported workflow. When working on agent-facing behavior, inspect the local API routes in `server.js` and the project-local skill/client under `openclaw-skills/`.
+OpenClaw integration is part of the app's supported workflow. Electron stores agent API settings in `%APPDATA%\Storyboard Tool\desktop-config.json`, starts the bundled server with those settings, and supports short-lived pairing codes for creating per-agent tokens. Paired tokens are stored as hashes; direct `npm run dev` server runs still need explicit env vars.
+
+When working on agent-facing behavior, inspect the local API routes in `server.js` and the project-local skill/client under `openclaw-skills/`.
 
 For local or trusted-network testing:
 

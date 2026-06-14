@@ -65,6 +65,21 @@ const columnsInput = document.getElementById('storyboard-columns-input');
 const titleToggle = document.getElementById('storyboard-title-toggle');
 const headerSlider = document.getElementById('header-columns-slider');
 const migrateAssetsBtn = document.getElementById('migrate-assets-btn');
+const agentAccessUnavailable = document.getElementById('agent-access-unavailable');
+const agentAccessPanel = document.getElementById('agent-access-panel');
+const agentAccessToggle = document.getElementById('agent-access-toggle');
+const agentAccessStatus = document.getElementById('agent-access-status');
+const agentAccessUrl = document.getElementById('agent-access-url');
+const copyAgentUrlBtn = document.getElementById('copy-agent-url-btn');
+const startAgentPairingBtn = document.getElementById('start-agent-pairing-btn');
+const cancelAgentPairingBtn = document.getElementById('cancel-agent-pairing-btn');
+const agentPairingCard = document.getElementById('agent-pairing-card');
+const agentPairingCode = document.getElementById('agent-pairing-code');
+const agentPairingExpiry = document.getElementById('agent-pairing-expiry');
+const agentList = document.getElementById('agent-list');
+const agentTokenReveal = document.getElementById('agent-token-reveal');
+const agentTokenValue = document.getElementById('agent-token-value');
+const copyAgentTokenBtn = document.getElementById('copy-agent-token-btn');
 
 // Visibility toggles
 const hideAiButtonsToggle = document.getElementById('hide-ai-buttons-toggle');
@@ -73,6 +88,8 @@ const hideLocationsToggle = document.getElementById('hide-locations-toggle');
 const hideObjectsToggle = document.getElementById('hide-objects-toggle');
 
 let saveTimeout = null;
+let agentAccessState = null;
+let activePairingCode = null;
 
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
@@ -1469,6 +1486,282 @@ async function migrateLegacyMediaToAssets() {
 /**
  * Open settings modal
  */
+function getPreferredAgentAddress(agentAccess) {
+  const addresses = agentAccess?.lanAddresses || [];
+  const preferred = addresses.find(item => item.address.startsWith('192.168.')) ||
+    addresses.find(item => item.address.startsWith('10.')) ||
+    addresses.find(item => /^172\.(1[6-9]|2\d|3[0-1])\./.test(item.address)) ||
+    addresses[0];
+
+  return preferred?.address || 'localhost';
+}
+
+function getAgentAccessUrl(agentAccess = agentAccessState) {
+  if (!agentAccess?.enabled) {
+    return '';
+  }
+  return `http://${getPreferredAgentAddress(agentAccess)}:${agentAccess.port || 3765}`;
+}
+
+function formatAgentDate(value) {
+  if (!value) {
+    return 'never';
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return 'unknown';
+  }
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+async function copyTextToClipboard(value, successMessage) {
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    Toast.success(successMessage);
+  } catch (err) {
+    console.error('Failed to copy:', err);
+    Toast.error('Could not copy to clipboard');
+  }
+}
+
+function renderAgentList(agents = []) {
+  if (!agentList) return;
+
+  agentList.innerHTML = '';
+  if (!agents.length) {
+    const empty = document.createElement('p');
+    empty.className = 'settings-hint';
+    empty.textContent = 'No agents are paired yet.';
+    agentList.appendChild(empty);
+    return;
+  }
+
+  agents.forEach(agent => {
+    const item = document.createElement('div');
+    item.className = `agent-item ${agent.revokedAt ? 'agent-item--revoked' : ''}`;
+
+    const info = document.createElement('div');
+    const header = document.createElement('div');
+    header.className = 'agent-item__header';
+
+    const name = document.createElement('div');
+    name.className = 'agent-item__name';
+    name.textContent = agent.name || agent.type || 'Agent';
+
+    const type = document.createElement('span');
+    type.className = 'agent-item__type';
+    type.textContent = agent.type || 'Agent';
+
+    const meta = document.createElement('div');
+    meta.className = 'agent-item__meta';
+    meta.textContent = agent.revokedAt
+      ? `Revoked ${formatAgentDate(agent.revokedAt)}`
+      : `Created ${formatAgentDate(agent.createdAt)} · Last used ${formatAgentDate(agent.lastUsedAt)}`;
+
+    header.appendChild(name);
+    header.appendChild(type);
+    info.appendChild(header);
+    info.appendChild(meta);
+    item.appendChild(info);
+
+    const actions = document.createElement('div');
+    actions.className = 'agent-item__actions';
+
+    if (!agent.revokedAt) {
+      const rotateBtn = document.createElement('button');
+      rotateBtn.type = 'button';
+      rotateBtn.className = 'settings-icon-btn';
+      rotateBtn.title = 'Rotate token';
+      rotateBtn.innerHTML = '<i data-lucide="refresh-cw"></i>';
+      rotateBtn.addEventListener('click', () => rotateAgentToken(agent.id));
+      actions.appendChild(rotateBtn);
+
+      const revokeBtn = document.createElement('button');
+      revokeBtn.type = 'button';
+      revokeBtn.className = 'settings-icon-btn';
+      revokeBtn.title = 'Revoke agent';
+      revokeBtn.innerHTML = '<i data-lucide="ban"></i>';
+      revokeBtn.addEventListener('click', () => revokeAgentToken(agent.id));
+      actions.appendChild(revokeBtn);
+    }
+
+    item.appendChild(actions);
+    agentList.appendChild(item);
+  });
+
+  if (typeof lucide !== 'undefined') {
+    lucide.createIcons();
+  }
+}
+
+function renderAgentAccess() {
+  const isElectron = Boolean(window.electronAPI?.isElectron && window.electronAPI?.getAgentAccess);
+  if (agentAccessUnavailable) agentAccessUnavailable.style.display = isElectron ? 'none' : '';
+  if (agentAccessPanel) agentAccessPanel.style.display = isElectron ? '' : 'none';
+  if (!isElectron || !agentAccessState) return;
+
+  if (agentAccessToggle) {
+    agentAccessToggle.checked = Boolean(agentAccessState.enabled);
+  }
+
+  const url = getAgentAccessUrl();
+  if (agentAccessUrl) {
+    agentAccessUrl.textContent = url || 'Disabled';
+    agentAccessUrl.title = url || '';
+  }
+
+  if (agentAccessStatus) {
+    agentAccessStatus.textContent = agentAccessState.enabled
+      ? 'Agent access is available on trusted local networks.'
+      : 'Agent access is local-only until enabled.';
+  }
+
+  const pairing = agentAccessState.pairing;
+  const hasVisibleCode = Boolean(activePairingCode);
+  if (agentPairingCard) {
+    agentPairingCard.style.display = pairing || hasVisibleCode ? '' : 'none';
+  }
+  if (agentPairingCode) {
+    agentPairingCode.textContent = activePairingCode || 'Active';
+  }
+  if (agentPairingExpiry) {
+    agentPairingExpiry.textContent = pairing?.expiresAt
+      ? `Expires ${formatAgentDate(pairing.expiresAt)}`
+      : '';
+  }
+  if (startAgentPairingBtn) {
+    startAgentPairingBtn.disabled = !agentAccessState.enabled;
+    startAgentPairingBtn.textContent = pairing || hasVisibleCode ? 'New Pairing Code' : 'Connect Agent';
+  }
+  if (cancelAgentPairingBtn) {
+    cancelAgentPairingBtn.style.display = pairing || hasVisibleCode ? '' : 'none';
+  }
+
+  renderAgentList(agentAccessState.agents || []);
+}
+
+async function loadAgentAccess() {
+  if (!window.electronAPI?.getAgentAccess) {
+    renderAgentAccess();
+    return;
+  }
+
+  try {
+    const result = await window.electronAPI.getAgentAccess();
+    if (!result.success) {
+      throw new Error(result.error || 'Failed to load agent access');
+    }
+    agentAccessState = result.agentAccess;
+    if (!agentAccessState.pairing) {
+      activePairingCode = null;
+    }
+    renderAgentAccess();
+  } catch (err) {
+    console.error('Failed to load agent access:', err);
+    Toast.error('Failed to load agent access');
+  }
+}
+
+async function handleAgentAccessToggle() {
+  if (!window.electronAPI?.setAgentAccess || !agentAccessToggle) return;
+
+  try {
+    Loading.show();
+    const result = await window.electronAPI.setAgentAccess({ enabled: agentAccessToggle.checked });
+    if (!result.success) {
+      throw new Error(result.error || 'Failed to update agent access');
+    }
+    agentAccessState = result.agentAccess;
+    activePairingCode = null;
+    renderAgentAccess();
+    Toast.success(agentAccessState.enabled ? 'Agent access enabled' : 'Agent access disabled');
+  } catch (err) {
+    console.error('Failed to update agent access:', err);
+    Toast.error(err.message || 'Failed to update agent access');
+    await loadAgentAccess();
+  } finally {
+    Loading.hide();
+  }
+}
+
+async function startAgentPairing() {
+  if (!window.electronAPI?.startAgentPairing) return;
+
+  try {
+    const result = await window.electronAPI.startAgentPairing();
+    if (!result.success) {
+      throw new Error(result.error || 'Failed to start pairing');
+    }
+    agentAccessState = result.agentAccess;
+    agentAccessState.pairing = result.pairing;
+    activePairingCode = result.pairing.code;
+    renderAgentAccess();
+    Toast.success('Pairing code created');
+  } catch (err) {
+    console.error('Failed to start pairing:', err);
+    Toast.error(err.message || 'Failed to start pairing');
+  }
+}
+
+async function cancelAgentPairing() {
+  if (!window.electronAPI?.cancelAgentPairing) return;
+
+  try {
+    const result = await window.electronAPI.cancelAgentPairing();
+    if (!result.success) {
+      throw new Error(result.error || 'Failed to cancel pairing');
+    }
+    agentAccessState = result.agentAccess;
+    activePairingCode = null;
+    renderAgentAccess();
+  } catch (err) {
+    console.error('Failed to cancel pairing:', err);
+    Toast.error('Failed to cancel pairing');
+  }
+}
+
+async function revokeAgentToken(id) {
+  if (!window.electronAPI?.revokeAgentToken) return;
+
+  try {
+    const result = await window.electronAPI.revokeAgentToken({ id });
+    if (!result.success) {
+      throw new Error(result.error || 'Failed to revoke agent');
+    }
+    agentAccessState = result.agentAccess;
+    renderAgentAccess();
+    Toast.success('Agent revoked');
+  } catch (err) {
+    console.error('Failed to revoke agent:', err);
+    Toast.error(err.message || 'Failed to revoke agent');
+  }
+}
+
+async function rotateAgentToken(id) {
+  if (!window.electronAPI?.rotateAgentToken) return;
+
+  try {
+    const result = await window.electronAPI.rotateAgentToken({ id });
+    if (!result.success) {
+      throw new Error(result.error || 'Failed to rotate token');
+    }
+    agentAccessState = result.agentAccess;
+    if (agentTokenReveal) agentTokenReveal.style.display = '';
+    if (agentTokenValue) agentTokenValue.textContent = result.token;
+    renderAgentAccess();
+    Toast.success('Token rotated');
+  } catch (err) {
+    console.error('Failed to rotate token:', err);
+    Toast.error(err.message || 'Failed to rotate token');
+  }
+}
+
 function openSettingsModal() {
   settingsModal.classList.add('active');
   // Sync current values
@@ -1484,6 +1777,7 @@ function openSettingsModal() {
   if (typeof lucide !== 'undefined') {
     lucide.createIcons();
   }
+  loadAgentAccess();
 }
 
 /**
@@ -1633,8 +1927,29 @@ function bindEvents() {
   
   // Settings tabs
   document.querySelectorAll('[data-settings-tab]').forEach(btn => {
-    btn.addEventListener('click', () => switchSettingsTab(btn.dataset.settingsTab));
+    btn.addEventListener('click', () => {
+      switchSettingsTab(btn.dataset.settingsTab);
+      if (btn.dataset.settingsTab === 'agents') {
+        loadAgentAccess();
+      }
+    });
   });
+
+  if (agentAccessToggle) {
+    agentAccessToggle.addEventListener('change', handleAgentAccessToggle);
+  }
+  if (copyAgentUrlBtn) {
+    copyAgentUrlBtn.addEventListener('click', () => copyTextToClipboard(getAgentAccessUrl(), 'Agent URL copied'));
+  }
+  if (startAgentPairingBtn) {
+    startAgentPairingBtn.addEventListener('click', startAgentPairing);
+  }
+  if (cancelAgentPairingBtn) {
+    cancelAgentPairingBtn.addEventListener('click', cancelAgentPairing);
+  }
+  if (copyAgentTokenBtn && agentTokenValue) {
+    copyAgentTokenBtn.addEventListener('click', () => copyTextToClipboard(agentTokenValue.textContent, 'Agent token copied'));
+  }
 
   // Columns slider/input/header sync
   if (headerSlider) headerSlider.step = 1;

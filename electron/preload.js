@@ -24,6 +24,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getProjectsDir: () => ipcRenderer.invoke('get-projects-dir'),
   chooseProjectsDir: () => ipcRenderer.invoke('choose-projects-dir'),
   createStoryboardProject: (options) => ipcRenderer.invoke('create-storyboard-project', options),
+  getAgentAccess: () => ipcRenderer.invoke('get-agent-access'),
+  setAgentAccess: (options) => ipcRenderer.invoke('set-agent-access', options),
+  startAgentPairing: () => ipcRenderer.invoke('start-agent-pairing'),
+  cancelAgentPairing: () => ipcRenderer.invoke('cancel-agent-pairing'),
+  revokeAgentToken: (options) => ipcRenderer.invoke('revoke-agent-token', options),
+  rotateAgentToken: (options) => ipcRenderer.invoke('rotate-agent-token', options),
 
   // Native file dialog (for future use)
   // openFileDialog: (options) => ipcRenderer.invoke('open-file-dialog', options),

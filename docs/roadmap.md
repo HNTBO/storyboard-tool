@@ -88,20 +88,23 @@ Storyboard_Projects/       # Project data (separate, not in app repo)
 ### Setup
 - Main PC owns the app, project data, and media.
 - The app runs on the dedicated local port `3765`.
-- LAN/Tailscale mode is explicit and requires an API token.
+- Electron stores LAN agent API settings and per-agent token hashes in the desktop config.
+- Agent setup uses short-lived pairing codes instead of asking users to paste long-lived tokens into chat.
+- Direct server development runs still require explicit LAN settings and an API token.
 - Openclaw calls `/api/agent/*` endpoints instead of editing JSON/media files directly.
 
 ### Flow
-1. Start the app on the PC with `AGENT_LAN_MODE=true`.
-2. Configure Openclaw with the PC LAN or Tailscale URL.
-3. Probe health and project state.
-4. Use dry-run mutations before real writes.
+1. Start the Electron app on the PC and select the project.
+2. Start a pairing code from Settings > Agents.
+3. Pair Openclaw with the PC LAN or Tailscale URL and the short-lived code.
+4. Probe health and project state.
+5. Use dry-run mutations before real writes.
 
 ---
 
 ## Decisions Made
 - [x] Snapshots: metadata only (JSON), not media files
 - [x] Agent access: trusted LAN/Tailscale API
-- [x] Projects: stored in sibling folder `../Storyboard_Projects/`
+- [x] Projects: location is configurable through Electron settings or `PROJECTS_DIR`
 - [x] Client sharing: link-based tokens (no login)
 - [x] Dev/prod separation: deferred (not needed yet)

@@ -207,6 +207,10 @@
             <i data-lucide="eye"></i>
             Visibility
           </button>
+          <button class="settings-sidebar__item" data-settings-tab="agents">
+            <i data-lucide="plug"></i>
+            Agents
+          </button>
           <div class="settings-sidebar__section">Display</div>
           <button class="settings-sidebar__item" data-settings-tab="storyboard">
             <i data-lucide="layout-grid"></i>
@@ -279,6 +283,57 @@
                 <span>Hide Objects</span>
               </label>
               <p class="settings-hint">Hide Objects tab from navigation</p>
+            </div>
+          </div>
+          <!-- Agents Tab -->
+          <div class="settings-tab" id="settings-tab-agents" style="display: none;">
+            <h2>Agents</h2>
+            <div id="agent-access-unavailable" class="settings-group" style="display: none;">
+              <p class="settings-hint">Agent access is configured from the Electron desktop app.</p>
+            </div>
+            <div id="agent-access-panel">
+              <div class="settings-group agent-access-card">
+                <label class="settings-toggle agent-access-toggle">
+                  <input type="checkbox" id="agent-access-toggle">
+                  <span>Allow Local Network Agents</span>
+                </label>
+                <p class="settings-hint" id="agent-access-status">Checking agent access...</p>
+              </div>
+              <div class="settings-group">
+                <label class="settings-label">Connection URL</label>
+                <div class="settings-copy-row">
+                  <code id="agent-access-url" class="settings-code">Unavailable</code>
+                  <button id="copy-agent-url-btn" class="settings-icon-btn" title="Copy URL" type="button">
+                    <i data-lucide="copy"></i>
+                  </button>
+                </div>
+              </div>
+              <div class="settings-group">
+                <label class="settings-label">Pair Agent</label>
+                <div class="settings-row settings-row--wrap">
+                  <button id="start-agent-pairing-btn" class="btn btn--secondary" type="button">Connect Agent</button>
+                  <button id="cancel-agent-pairing-btn" class="btn btn--secondary" type="button" style="display: none;">Cancel Pairing</button>
+                </div>
+                <div id="agent-pairing-card" class="agent-pairing-card" style="display: none;">
+                  <span class="agent-pairing-card__label">Pairing Code</span>
+                  <code id="agent-pairing-code">----</code>
+                  <span id="agent-pairing-expiry" class="settings-hint"></span>
+                </div>
+              </div>
+              <div class="settings-group">
+                <label class="settings-label">Paired Agents</label>
+                <div id="agent-list" class="agent-list"></div>
+              </div>
+              <div id="agent-token-reveal" class="settings-group agent-token-reveal" style="display: none;">
+                <label class="settings-label">New Token</label>
+                <div class="settings-copy-row">
+                  <code id="agent-token-value" class="settings-code"></code>
+                  <button id="copy-agent-token-btn" class="settings-icon-btn" title="Copy token" type="button">
+                    <i data-lucide="copy"></i>
+                  </button>
+                </div>
+                <p class="settings-hint">This token is shown once. Update the agent before closing settings.</p>
+              </div>
             </div>
           </div>
           <!-- Storyboard Tab -->

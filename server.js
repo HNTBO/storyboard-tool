@@ -44,6 +44,8 @@ const app = express();
 const PORT = process.env.PORT || 3765;
 const AGENT_LAN_MODE = process.env.AGENT_LAN_MODE === 'true';
 const AGENT_API_TOKEN = process.env.AGENT_API_TOKEN || '';
+const AGENT_API_CONFIG_PATH = process.env.AGENT_API_CONFIG_PATH || '';
+const AGENT_API_ENABLED = process.env.AGENT_API_ENABLED === 'true' || AGENT_LAN_MODE || Boolean(AGENT_API_TOKEN);
 const AGENT_ALLOWED_ORIGIN = process.env.AGENT_ALLOWED_ORIGIN || '';
 const SERVER_HOST = process.env.STORYBOARD_HOST || process.env.HOST || (AGENT_LAN_MODE ? '0.0.0.0' : '127.0.0.1');
 
@@ -112,14 +114,360 @@ function getBearerToken(req) {
   return authorization.slice(7).trim();
 }
 
-function isValidAgentToken(token) {
-  if (!AGENT_API_TOKEN || !token) {
+function hashAgentSecret(value) {
+  return crypto.createHash('sha256').update(String(value)).digest('hex');
+}
+
+function normalizeAgentLabel(value, fallback) {
+  const label = typeof value === 'string' ? value.trim() : '';
+  return (label || fallback).slice(0, 80);
+}
+
+function inferRequestedAgentType(name, type) {
+  const requestedType = normalizeAgentLabel(type, '');
+  if (requestedType) {
+    return requestedType;
+  }
+
+  if (typeof name === 'string' && name.trim().toLowerCase() === 'openclaw') {
+    return 'OpenClaw';
+  }
+
+  return 'Agent';
+}
+
+function normalizePairingCode(code) {
+  return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function readAgentDesktopConfig() {
+  if (!AGENT_API_CONFIG_PATH) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(fsSync.readFileSync(AGENT_API_CONFIG_PATH, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function writeAgentDesktopConfig(config) {
+  if (!AGENT_API_CONFIG_PATH) {
     return false;
   }
 
-  const expected = Buffer.from(AGENT_API_TOKEN);
-  const actual = Buffer.from(token);
+  fsSync.mkdirSync(path.dirname(AGENT_API_CONFIG_PATH), { recursive: true });
+  fsSync.writeFileSync(AGENT_API_CONFIG_PATH, JSON.stringify(config, null, 2));
+  return true;
+}
+
+function getAgentApiConfig() {
+  const desktopConfig = readAgentDesktopConfig();
+  const agentApi = desktopConfig?.agentApi && typeof desktopConfig.agentApi === 'object'
+    ? desktopConfig.agentApi
+    : null;
+
+  if (agentApi) {
+    return {
+      desktopConfig,
+      enabled: agentApi.enabled === true,
+      agents: Array.isArray(agentApi.agents) ? agentApi.agents : [],
+      pairing: agentApi.pairing && typeof agentApi.pairing === 'object' ? agentApi.pairing : null
+    };
+  }
+
+  return {
+    desktopConfig: null,
+    enabled: AGENT_API_ENABLED,
+    agents: [],
+    pairing: null
+  };
+}
+
+function constantTimeEqual(a, b) {
+  if (!a || !b) {
+    return false;
+  }
+
+  const expected = Buffer.from(a);
+  const actual = Buffer.from(b);
   return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+function findValidAgentToken(token) {
+  if (!token) {
+    return null;
+  }
+
+  const agentApi = getAgentApiConfig();
+  if (!agentApi.enabled) {
+    return null;
+  }
+
+  const tokenHash = hashAgentSecret(token);
+  const agent = agentApi.agents.find(item => {
+    return item &&
+      !item.revokedAt &&
+      typeof item.tokenHash === 'string' &&
+      constantTimeEqual(item.tokenHash, tokenHash);
+  });
+
+  if (agent) {
+    return { source: 'config', agent, agentApi };
+  }
+
+  if (AGENT_API_TOKEN && constantTimeEqual(AGENT_API_TOKEN, token)) {
+    return {
+      source: 'env',
+      agent: {
+        id: 'env-token',
+        name: 'Environment Token',
+        type: 'Manual Config'
+      },
+      agentApi
+    };
+  }
+
+  return null;
+}
+
+function updateAgentLastUsed(agentMatch) {
+  if (!agentMatch || agentMatch.source !== 'config' || !agentMatch.agentApi.desktopConfig) {
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const desktopConfig = agentMatch.agentApi.desktopConfig;
+  const agentApi = desktopConfig.agentApi || {};
+  agentApi.agents = (agentApi.agents || []).map(agent => {
+    if (agent.id !== agentMatch.agent.id) {
+      return agent;
+    }
+    return { ...agent, lastUsedAt: now };
+  });
+  writeAgentDesktopConfig({ ...desktopConfig, agentApi });
+}
+
+function attachAgentApiRequest(req, agentMatch) {
+  req.agentApi = {
+    source: agentMatch.source,
+    agent: {
+      id: agentMatch.agent.id,
+      name: agentMatch.agent.name,
+      type: agentMatch.agent.type || inferRequestedAgentType(agentMatch.agent.name, '')
+    }
+  };
+  updateAgentLastUsed(agentMatch);
+}
+
+function authenticateAgentApiRequest(req) {
+  const agentApi = getAgentApiConfig();
+  if (!agentApi.enabled) {
+    return {
+      ok: false,
+      statusCode: 503,
+      error: {
+        code: 'AGENT_API_DISABLED',
+        message: 'Enable local network agents in Storyboard Tool settings before using the agent API.'
+      }
+    };
+  }
+
+  const token = req.get('x-agent-api-token') || getBearerToken(req);
+  const agentMatch = findValidAgentToken(token);
+  if (!agentMatch) {
+    return {
+      ok: false,
+      statusCode: 401,
+      error: {
+        code: 'AGENT_API_UNAUTHORIZED',
+        message: 'Pair this agent in Storyboard Tool settings or provide a valid agent token.'
+      }
+    };
+  }
+
+  return { ok: true, agentMatch };
+}
+
+function protectApiRoutesOrAgentToken(req, res, next) {
+  applyAgentCors(req, res);
+
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+
+  const token = req.get('x-agent-api-token') || getBearerToken(req);
+  if (token) {
+    const auth = authenticateAgentApiRequest(req);
+    if (auth.ok) {
+      attachAgentApiRequest(req, auth.agentMatch);
+      return next();
+    }
+  }
+
+  return protectApiRoutes(req, res, next);
+}
+
+let crc32Table = null;
+
+function getCrc32Table() {
+  if (crc32Table) {
+    return crc32Table;
+  }
+
+  crc32Table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    crc32Table[n] = c >>> 0;
+  }
+  return crc32Table;
+}
+
+function crc32(buffer) {
+  const table = getCrc32Table();
+  let crc = 0xffffffff;
+  for (const byte of buffer) {
+    crc = table[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function getDosDateTime(date = new Date()) {
+  const year = Math.max(1980, date.getFullYear());
+  const dosTime = (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2);
+  const dosDate = ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  return { dosTime, dosDate };
+}
+
+async function listFilesRecursive(rootDir, currentDir = rootDir) {
+  const entries = await fs.readdir(currentDir, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) {
+      continue;
+    }
+
+    const absolutePath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...await listFilesRecursive(rootDir, absolutePath));
+    } else if (entry.isFile()) {
+      files.push({
+        absolutePath,
+        relativePath: path.relative(rootDir, absolutePath).split(path.sep).join('/')
+      });
+    }
+  }
+
+  return files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+}
+
+function buildZipArchive(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBuffer = Buffer.from(entry.relativePath, 'utf8');
+    const data = entry.data;
+    const checksum = crc32(data);
+    const { dosTime, dosDate } = getDosDateTime(entry.mtime);
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(0, 6);
+    localHeader.writeUInt16LE(0, 8);
+    localHeader.writeUInt16LE(dosTime, 10);
+    localHeader.writeUInt16LE(dosDate, 12);
+    localHeader.writeUInt32LE(checksum, 14);
+    localHeader.writeUInt32LE(data.length, 18);
+    localHeader.writeUInt32LE(data.length, 22);
+    localHeader.writeUInt16LE(nameBuffer.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+
+    localParts.push(localHeader, nameBuffer, data);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(0, 8);
+    centralHeader.writeUInt16LE(0, 10);
+    centralHeader.writeUInt16LE(dosTime, 12);
+    centralHeader.writeUInt16LE(dosDate, 14);
+    centralHeader.writeUInt32LE(checksum, 16);
+    centralHeader.writeUInt32LE(data.length, 20);
+    centralHeader.writeUInt32LE(data.length, 24);
+    centralHeader.writeUInt16LE(nameBuffer.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+    centralParts.push(centralHeader, nameBuffer);
+
+    offset += localHeader.length + nameBuffer.length + data.length;
+  }
+
+  const centralDirectory = Buffer.concat(centralParts);
+  const endRecord = Buffer.alloc(22);
+  endRecord.writeUInt32LE(0x06054b50, 0);
+  endRecord.writeUInt16LE(0, 4);
+  endRecord.writeUInt16LE(0, 6);
+  endRecord.writeUInt16LE(entries.length, 8);
+  endRecord.writeUInt16LE(entries.length, 10);
+  endRecord.writeUInt32LE(centralDirectory.length, 12);
+  endRecord.writeUInt32LE(offset, 16);
+  endRecord.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralDirectory, endRecord]);
+}
+
+function getAgentSkillDir() {
+  return path.join(__dirname, 'openclaw-skills', 'storyboard-tool-api');
+}
+
+async function buildAgentSkillBundle() {
+  const skillDir = getAgentSkillDir();
+  const files = await listFilesRecursive(skillDir);
+  const entries = [];
+
+  for (const file of files) {
+    const stat = await fs.stat(file.absolutePath);
+    entries.push({
+      relativePath: `storyboard-tool-api/${file.relativePath}`,
+      data: await fs.readFile(file.absolutePath),
+      mtime: stat.mtime
+    });
+  }
+
+  const zip = buildZipArchive(entries);
+  return {
+    name: 'storyboard-tool-api',
+    filename: 'storyboard-tool-api.zip',
+    zip,
+    sha256: crypto.createHash('sha256').update(zip).digest('hex')
+  };
+}
+
+async function getAgentSkillMetadata(req) {
+  const bundle = await buildAgentSkillBundle();
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  return {
+    name: bundle.name,
+    filename: bundle.filename,
+    archiveUrl: `${baseUrl}/api/agent/skill/${bundle.filename}`,
+    sha256: bundle.sha256,
+    installRecommended: true,
+    requiresUserConfirmation: true,
+    installPrompt: 'This pairing response includes the matching Storyboard Tool API skill bundle. Tell the user it is available, ask before installing or replacing a local skill, then download it with the paired token and verify the SHA-256 hash before installation.'
+  };
 }
 
 function applyAgentCors(req, res) {
@@ -143,27 +491,15 @@ function requireAgentApiToken(req, res, next) {
     return res.sendStatus(204);
   }
 
-  if (!AGENT_API_TOKEN) {
-    return res.status(503).json({
+  const auth = authenticateAgentApiRequest(req);
+  if (!auth.ok) {
+    return res.status(auth.statusCode).json({
       ok: false,
-      error: {
-        code: 'AGENT_API_TOKEN_REQUIRED',
-        message: 'Set AGENT_API_TOKEN before using the Openclaw agent API.'
-      }
+      error: auth.error
     });
   }
 
-  const token = req.get('x-agent-api-token') || getBearerToken(req);
-  if (!isValidAgentToken(token)) {
-    return res.status(401).json({
-      ok: false,
-      error: {
-        code: 'AGENT_API_UNAUTHORIZED',
-        message: 'A valid agent API token is required.'
-      }
-    });
-  }
-
+  attachAgentApiRequest(req, auth.agentMatch);
   next();
 }
 
@@ -461,17 +797,147 @@ app.get('/api/share/:token/objects', async (req, res) => {
 
 // Openclaw/local-agent API. These routes use token auth instead of browser auth
 // because the caller is expected to be a local network agent, not a logged-in UI.
+app.options('/api/agent/pair', (req, res) => {
+  applyAgentCors(req, res);
+  res.sendStatus(204);
+});
+
+app.post('/api/agent/pair', async (req, res) => {
+  applyAgentCors(req, res);
+
+  const agentApi = getAgentApiConfig();
+  if (!agentApi.enabled) {
+    return res.status(503).json({
+      ok: false,
+      error: {
+        code: 'AGENT_API_DISABLED',
+        message: 'Enable local network agents in Storyboard Tool settings before pairing an agent.'
+      }
+    });
+  }
+
+  if (!agentApi.desktopConfig) {
+    return res.status(503).json({
+      ok: false,
+      error: {
+        code: 'AGENT_PAIRING_UNAVAILABLE',
+        message: 'Pairing requires the Electron desktop configuration.'
+      }
+    });
+  }
+
+  const pairing = agentApi.pairing;
+  if (!pairing || !pairing.codeHash || !pairing.expiresAt || Date.parse(pairing.expiresAt) <= Date.now()) {
+    return res.status(410).json({
+      ok: false,
+      error: {
+        code: 'AGENT_PAIRING_EXPIRED',
+        message: 'Start a new pairing session in Storyboard Tool settings.'
+      }
+    });
+  }
+
+  const code = normalizePairingCode(req.body?.code);
+  if (!constantTimeEqual(pairing.codeHash, hashAgentSecret(code))) {
+    return res.status(401).json({
+      ok: false,
+      error: {
+        code: 'AGENT_PAIRING_CODE_INVALID',
+        message: 'The pairing code is invalid.'
+      }
+    });
+  }
+
+  const token = crypto.randomBytes(32)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+  const now = new Date().toISOString();
+  const requestedName = normalizeAgentLabel(req.body?.name, '');
+  const requestedType = inferRequestedAgentType(
+    requestedName,
+    req.body?.type || req.body?.agentType || req.body?.kind
+  );
+  const agent = {
+    id: crypto.randomUUID(),
+    name: requestedName || requestedType || 'Paired Agent',
+    type: requestedType,
+    tokenHash: hashAgentSecret(token),
+    createdAt: now,
+    lastUsedAt: null,
+    revokedAt: null
+  };
+
+  const desktopConfig = agentApi.desktopConfig;
+  const nextAgentApi = {
+    ...(desktopConfig.agentApi || {}),
+    enabled: true,
+    host: desktopConfig.agentApi?.host || '0.0.0.0',
+    pairing: null,
+    agents: [...agentApi.agents, agent]
+  };
+
+  writeAgentDesktopConfig({ ...desktopConfig, agentApi: nextAgentApi });
+
+  const skill = await getAgentSkillMetadata(req);
+
+  res.json({
+    ok: true,
+    data: {
+      token,
+      apiBaseUrl: `${req.protocol}://${req.get('host')}`,
+      skill,
+      agent: {
+        id: agent.id,
+        name: agent.name,
+        type: agent.type,
+        createdAt: agent.createdAt
+      },
+      nextSteps: [
+        'Save the token locally as STORYBOARD_AGENT_TOKEN or equivalent agent configuration. Do not post the token back into chat.',
+        'Tell the user that the pairing response includes a matching Storyboard Tool API skill bundle.',
+        'Ask for confirmation before installing or replacing the local storyboard-tool-api skill.',
+        'Download skill.archiveUrl with the paired token and install only after the computed SHA-256 matches skill.sha256.'
+      ],
+      activeProject
+    }
+  });
+});
+
 app.use('/api/agent', requireAgentApiToken);
 
+app.get('/api/agent/skill/storyboard-tool-api.zip', async (req, res) => {
+  try {
+    const bundle = await buildAgentSkillBundle();
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${bundle.filename}"`);
+    res.setHeader('X-Skill-SHA256', bundle.sha256);
+    res.send(bundle.zip);
+  } catch (err) {
+    console.error('[Agent API] Failed to build skill bundle:', err);
+    res.status(500).json({
+      ok: false,
+      error: {
+        code: 'AGENT_SKILL_BUNDLE_FAILED',
+        message: 'Failed to build the Storyboard Tool agent skill bundle.'
+      }
+    });
+  }
+});
+
 app.get('/api/agent/health', async (req, res) => {
+  const agentApi = getAgentApiConfig();
   res.json({
     ok: true,
     data: {
       app: 'Storyboard Tool',
       activeProject,
       projectsDir: PROJECTS_DIR,
+      agentApiEnabled: agentApi.enabled,
       lanMode: AGENT_LAN_MODE,
-      host: SERVER_HOST
+      host: SERVER_HOST,
+      agent: req.agentApi?.agent || null
     }
   });
 });
@@ -623,8 +1089,9 @@ app.post('/api/agent/storyboard/cards/reorder', async (req, res) => {
   }
 });
 
-// Protect all /api/* routes except /api/share/* and /api/config
-app.use('/api', protectApiRoutes);
+// Protect all /api/* routes except public endpoints; paired agents can use the
+// same validated app API by sending their token as Bearer or X-Agent-Api-Token.
+app.use('/api', protectApiRoutesOrAgentToken);
 
 // ============ SHARE MANAGEMENT ENDPOINTS ============
 
@@ -643,15 +1110,14 @@ app.get('/api/shares', async (req, res) => {
 app.post('/api/shares', async (req, res) => {
   try {
     const { name, expiresInDays } = req.body;
-    
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Name is required' });
-    }
 
     const token = generateShareToken();
+    const shareName = typeof name === 'string' && name.trim()
+      ? name.trim()
+      : `Share ${new Date().toLocaleDateString()}`;
     const share = {
       token,
-      name: name.trim(),
+      name: shareName,
       createdAt: new Date().toISOString(),
       expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString() : null
     };
@@ -661,8 +1127,11 @@ app.post('/api/shares', async (req, res) => {
     data.shares.push(share);
     await writeShares(data);
 
-    console.log(`  Created share link: ${name} (${token})`);
-    res.json(share);
+    console.log(`  Created share link: ${share.name} (${token})`);
+    res.json({
+      ...share,
+      url: `/share/${token}`
+    });
   } catch (err) {
     console.error('Error creating share:', err);
     res.status(500).json({ error: 'Failed to create share link' });
@@ -2308,71 +2777,6 @@ app.put('/api/projects/:name', async (req, res) => {
   }
 });
 
-// ============ SHARE MANAGEMENT ============
-
-// GET /api/shares - List all share links for current project
-app.get('/api/shares', async (req, res) => {
-  try {
-    const shares = await readShares();
-    res.json(shares.shares);
-  } catch (err) {
-    console.error('Error listing shares:', err);
-    res.status(500).json({ error: 'Failed to list shares' });
-  }
-});
-
-// POST /api/shares - Create a new share link
-app.post('/api/shares', async (req, res) => {
-  try {
-    const { name, expiresInDays } = req.body;
-
-    const token = generateShareToken();
-    const share = {
-      token,
-      name: name || `Share ${new Date().toLocaleDateString()}`,
-      createdAt: new Date().toISOString(),
-      expiresAt: expiresInDays ? new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString() : null
-    };
-
-    const shares = await readShares();
-    shares.shares.push(share);
-    await writeShares(shares);
-
-    console.log(`  Created share link: ${share.name} (${token})`);
-
-    res.json({
-      ...share,
-      url: `/share/${token}`
-    });
-  } catch (err) {
-    console.error('Error creating share:', err);
-    res.status(500).json({ error: 'Failed to create share link' });
-  }
-});
-
-// DELETE /api/shares/:token - Revoke a share link
-app.delete('/api/shares/:token', async (req, res) => {
-  try {
-    const { token } = req.params;
-    const shares = await readShares();
-
-    const index = shares.shares.findIndex(s => s.token === token);
-    if (index === -1) {
-      return res.status(404).json({ error: 'Share link not found' });
-    }
-
-    shares.shares.splice(index, 1);
-    await writeShares(shares);
-
-    console.log(`  Revoked share link: ${token}`);
-
-    res.json({ success: true });
-  } catch (err) {
-    console.error('Error revoking share:', err);
-    res.status(500).json({ error: 'Failed to revoke share link' });
-  }
-});
-
 // ============ SNAPSHOT MANAGEMENT ============
 
 function getSnapshotsDir() {
@@ -3488,32 +3892,6 @@ app.put('/api/shots/:id/prompts', async (req, res) => {
   }
 });
 
-// PUT /api/shots/:id/notes - Update notes.md
-app.put('/api/shots/:id/notes', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { content } = req.body;
-
-    const storyboard = await readStoryboard();
-    const card = storyboard.cards.find(c => c.id === id);
-
-    if (!card) {
-      return res.status(404).json({ error: 'Shot not found' });
-    }
-
-    const shotDir = getFolderPath(card);
-    await fs.writeFile(path.join(shotDir, 'notes.md'), content);
-
-    card.updatedAt = new Date().toISOString();
-    await writeStoryboard(storyboard);
-
-    res.json({ success: true });
-  } catch (err) {
-    console.error('Error saving notes:', err);
-    res.status(500).json({ error: 'Failed to save notes' });
-  }
-});
-
 // PUT /api/shots/:id/title - Update shot title (also updates markdown files and renames folder)
 app.put('/api/shots/:id/title', async (req, res) => {
   try {
@@ -4172,43 +4550,6 @@ app.put('/api/characters/:id/reorder-images', async (req, res) => {
   } catch (err) {
     console.error('Error reordering character images:', err);
     res.status(500).json({ error: 'Failed to reorder images' });
-  }
-});
-
-// PUT /api/characters/reorder - Reorder characters
-app.put('/api/characters/reorder', async (req, res) => {
-  try {
-    const { ids } = req.body;
-    if (!Array.isArray(ids)) {
-      return res.status(400).json({ error: 'ids must be an array' });
-    }
-
-    const data = await readCharacters();
-    
-    // Create a map for quick lookup
-    const itemMap = new Map(data.items.map(item => [item.id, item]));
-    
-    // Reconstruct items array in new order
-    const newItems = [];
-    ids.forEach(id => {
-      if (itemMap.has(id)) {
-        newItems.push(itemMap.get(id));
-        itemMap.delete(id);
-      }
-    });
-    
-    // Add any remaining items (in case some were missing from the ids list)
-    for (const item of itemMap.values()) {
-      newItems.push(item);
-    }
-    
-    data.items = newItems;
-    await writeCharacters(data);
-    
-    res.json({ success: true });
-  } catch (err) {
-    console.error('Error reordering characters:', err);
-    res.status(500).json({ error: 'Failed to reorder characters' });
   }
 });
 
@@ -4991,43 +5332,6 @@ app.put('/api/objects/:id/reorder-images', async (req, res) => {
   } catch (err) {
     console.error('Error reordering object images:', err);
     res.status(500).json({ error: 'Failed to reorder images' });
-  }
-});
-
-// PUT /api/objects/reorder - Reorder objects
-app.put('/api/objects/reorder', async (req, res) => {
-  try {
-    const { ids } = req.body;
-    if (!Array.isArray(ids)) {
-      return res.status(400).json({ error: 'ids must be an array' });
-    }
-
-    const data = await readObjects();
-    
-    // Create a map for quick lookup
-    const itemMap = new Map(data.items.map(item => [item.id, item]));
-    
-    // Reconstruct items array in new order
-    const newItems = [];
-    ids.forEach(id => {
-      if (itemMap.has(id)) {
-        newItems.push(itemMap.get(id));
-        itemMap.delete(id);
-      }
-    });
-    
-    // Add any remaining items
-    for (const item of itemMap.values()) {
-      newItems.push(item);
-    }
-    
-    data.items = newItems;
-    await writeObjects(data);
-    
-    res.json({ success: true });
-  } catch (err) {
-    console.error('Error reordering objects:', err);
-    res.status(500).json({ error: 'Failed to reorder objects' });
   }
 });
 

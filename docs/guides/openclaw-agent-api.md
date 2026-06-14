@@ -12,14 +12,15 @@ Openclaw should call the Storyboard Tool API. It should not edit project JSON or
 
 ## Main PC Setup
 
-Choose a strong shared token and start the app server in LAN mode:
+Open the Electron app and select the project. In Settings, open **Agents**, enable **Allow Local Network Agents**, then click **Connect Agent**.
 
-```powershell
-$env:AGENT_LAN_MODE='true'
-$env:AGENT_API_TOKEN='<strong-token>'
-$env:STORYBOARD_HOST='0.0.0.0'
-npm run dev
+The Electron launcher stores agent API configuration in its per-user desktop config:
+
+```text
+%APPDATA%\Storyboard Tool\desktop-config.json
 ```
+
+It stores paired agents as token hashes. The real token is returned to the agent during pairing and is not shown in the config file.
 
 Find the PC LAN IP:
 
@@ -29,43 +30,57 @@ ipconfig
 
 Use the IPv4 address on the active network adapter, for example `192.168.1.42`.
 
+For development runs without Electron, set the same values manually before `npm run dev`:
+
+```powershell
+$env:AGENT_LAN_MODE='true'
+$env:AGENT_API_TOKEN='<strong-token>'
+$env:STORYBOARD_HOST='0.0.0.0'
+npm run dev
+```
+
 ## Mac Mini / Openclaw Setup
 
 Configure the Openclaw skill/client with:
 
 ```bash
 export STORYBOARD_API_BASE_URL=http://<pc-lan-ip>:3765
-export STORYBOARD_AGENT_TOKEN=<same-token>
 ```
 
 Example:
 
 ```bash
 export STORYBOARD_API_BASE_URL=http://192.168.1.42:3765
-export STORYBOARD_AGENT_TOKEN='<strong-token>'
+node scripts/storyboard-api-client.mjs pair ABCD-EFGH Alicate --type OpenClaw
+export STORYBOARD_AGENT_TOKEN='<token-returned-by-pair-command>'
 ```
+
+Use the friendly agent name as the display name and keep `OpenClaw` as the agent type. The token should be saved in the agent's local environment or config, not posted back into chat.
 
 ## Skill Location
 
-The initial vanilla skill scaffold lives at:
+The project-local source copy of the skill lives at:
 
 ```text
 openclaw-skills/storyboard-tool-api/
 ```
 
-Share it with the skill CLI once the Openclaw environment is ready.
+Pairing responses also include a protected skill zip URL and SHA-256 hash. The agent should tell the user the matching skill bundle is available, ask before installing or replacing a local skill, then verify the hash before installation.
 
 ## Smoke Tests
 
 From the Mac Mini, run:
 
 ```bash
+node openclaw-skills/storyboard-tool-api/scripts/storyboard-api-client.mjs pair ABCD-EFGH Alicate --type OpenClaw
 node openclaw-skills/storyboard-tool-api/scripts/storyboard-api-client.mjs health
 node openclaw-skills/storyboard-tool-api/scripts/storyboard-api-client.mjs project
+node openclaw-skills/storyboard-tool-api/scripts/storyboard-api-client.mjs api GET /api/storyboard
 ```
 
 Expected result:
 
+- `pair` returns a token once.
 - `health` returns `ok: true`.
 - `project` returns the active project, storyboard data, and character/location/object collections.
 
@@ -77,30 +92,22 @@ Use this walkthrough to verify the real Openclaw setup. These tests prove that t
 
 1. The Storyboard Tool runs on the main PC.
 2. The API is reachable from the Mac Mini over the LAN.
-3. The Openclaw skill can authenticate with the API.
-4. Openclaw can inspect the active project.
-5. Optionally, Openclaw can test a dry-run reorder without changing data.
+3. Openclaw can pair with a short-lived code.
+4. The Openclaw skill can authenticate with the paired token.
+5. Openclaw can inspect the active project.
+6. Optionally, Openclaw can test a dry-run reorder without changing data.
 
 ### Step 1: Start The API On The Main PC
 
-Open PowerShell in:
+Open the Storyboard Tool Electron app and select the project.
 
-```powershell
-C:\Users\frede\Documents\dev\Castlevania\Storyboard_Tool
-```
+In Settings > Agents:
 
-Choose a long private token and start the server in LAN mode:
+1. Enable **Allow Local Network Agents**.
+2. Click **Connect Agent**.
+3. Keep the pairing code visible until the Mac Mini pairs.
 
-```powershell
-$env:AGENT_LAN_MODE='true'
-$env:AGENT_API_TOKEN='change-this-to-a-long-private-token'
-$env:STORYBOARD_HOST='0.0.0.0'
-npm run dev
-```
-
-Leave that terminal open.
-
-If Windows Firewall asks whether to allow Node.js, allow it on the trusted private network only.
+If Windows Firewall asks whether to allow Storyboard Tool, allow it on the trusted private network only.
 
 Find the PC LAN IP:
 
@@ -113,6 +120,8 @@ Look for the active network adapter and copy the `IPv4 Address`, for example:
 ```text
 192.168.1.42
 ```
+
+If you are running the server directly with `npm run dev` instead of Electron, set `AGENT_LAN_MODE`, `STORYBOARD_HOST`, and `AGENT_API_TOKEN` manually before starting the server.
 
 ### Step 2: Install The Skill On The Mac Mini
 
@@ -130,12 +139,38 @@ On the Mac Mini, set:
 
 ```bash
 export STORYBOARD_API_BASE_URL=http://192.168.1.42:3765
-export STORYBOARD_AGENT_TOKEN='change-this-to-a-long-private-token'
 ```
 
 Replace `192.168.1.42` with the PC LAN IP.
 
-The token must exactly match `AGENT_API_TOKEN` from the PC.
+Pair while the Storyboard Tool code is visible:
+
+```bash
+node scripts/storyboard-api-client.mjs pair ABCD-EFGH Alicate --type OpenClaw
+```
+
+Save the returned token:
+
+```bash
+export STORYBOARD_AGENT_TOKEN='<token-returned-by-pair-command>'
+```
+
+The pairing response also includes a protected skill archive URL, SHA-256 hash, and install guidance:
+
+```json
+{
+  "skill": {
+    "name": "storyboard-tool-api",
+    "filename": "storyboard-tool-api.zip",
+    "archiveUrl": "http://192.168.1.42:3765/api/agent/skill/storyboard-tool-api.zip",
+    "sha256": "...",
+    "installRecommended": true,
+    "requiresUserConfirmation": true
+  }
+}
+```
+
+Agents should tell the user the skill bundle was provided, ask for confirmation before replacing a local skill, then download the archive with the paired token, compute SHA-256 locally, and install it only if the hash matches.
 
 ### Step 4: Test Basic Connectivity
 
@@ -154,8 +189,14 @@ Expected result:
     "app": "Storyboard Tool",
     "activeProject": "...",
     "projectsDir": "...",
+    "agentApiEnabled": true,
     "lanMode": true,
-    "host": "0.0.0.0"
+    "host": "0.0.0.0",
+    "agent": {
+      "id": "...",
+      "name": "Alicate",
+      "type": "OpenClaw"
+    }
   }
 }
 ```
@@ -235,11 +276,12 @@ Expected behavior:
 
 Report whether each test passed:
 
-1. Mac Mini terminal: `health` command works.
-2. Mac Mini terminal: `project` command works.
-3. Openclaw can use the installed skill to probe health.
-4. Openclaw can inspect the active project.
-5. Optional: Openclaw can do a dry-run reorder.
+1. Mac Mini terminal: `pair` command returns a token.
+2. Mac Mini terminal: `health` command works.
+3. Mac Mini terminal: `project` command works.
+4. Openclaw can use the installed skill to probe health.
+5. Openclaw can inspect the active project.
+6. Optional: Openclaw can do a dry-run reorder.
 
 ### Troubleshooting
 
@@ -248,16 +290,25 @@ Report whether each test passed:
 - PC server is not running.
 - Wrong PC IP.
 - Wrong port.
-- Windows Firewall blocked Node.js.
+- Windows Firewall blocked Storyboard Tool.
 
 `401`:
 
-- Token mismatch.
-- `STORYBOARD_AGENT_TOKEN` on the Mac Mini does not match `AGENT_API_TOKEN` on the PC.
+- `STORYBOARD_AGENT_TOKEN` on the Mac Mini does not match any active paired-agent hash on the PC.
+- The agent may still be holding an older persistent token after a new pairing.
+- Pair again, then save the newly returned token in the agent's local environment or config.
 
-`503 AGENT_API_TOKEN_REQUIRED`:
+`410 AGENT_PAIRING_EXPIRED`:
 
-- PC server was started without `AGENT_API_TOKEN`.
+- Start a new pairing code in Settings > Agents.
+
+`503 AGENT_API_DISABLED`:
+
+- Enable **Allow Local Network Agents** in Settings > Agents.
+
+`503 AGENT_PAIRING_UNAVAILABLE`:
+
+- The server is running without the Electron desktop config. Use Electron for pairing, or use manual `AGENT_API_TOKEN` setup in development.
 
 `404`:
 
@@ -271,6 +322,45 @@ Openclaw does not use the skill:
 - The prompt did not clearly ask for the Storyboard Tool API skill.
 
 ## Implemented Endpoints
+
+Paired agent tokens authenticate both API surfaces:
+
+- `/api/agent/*` is the agent-specific surface for pairing, health checks, project snapshots, skill bundle download, and dry-run storyboard reorder.
+- The main app `/api/*` routes accept the same paired token as `Authorization: Bearer <token>` or `X-Agent-Api-Token`, so agents can use the same validated handlers as the UI for shots, prompts, media, characters, locations, objects, shares, snapshots, and projects.
+
+Use the bundled generic client form for main app routes:
+
+```bash
+node scripts/storyboard-api-client.mjs api GET /api/storyboard
+node scripts/storyboard-api-client.mjs api POST /api/shots create-shot.json
+node scripts/storyboard-api-client.mjs api PUT /api/shots/<id>/title update-title.json
+```
+
+### Pair Agent
+
+```http
+POST /api/agent/pair
+Content-Type: application/json
+```
+
+```json
+{
+  "code": "ABCD-EFGH",
+  "name": "Alicate",
+  "type": "OpenClaw"
+}
+```
+
+Returns a token once when the short-lived pairing code is valid. The response also includes `apiBaseUrl`, the paired agent display name/type, and `skill.archiveUrl`/`skill.sha256` plus install guidance for downloading and verifying the matching skill bundle.
+
+### Skill Bundle
+
+```http
+GET /api/agent/skill/storyboard-tool-api.zip
+Authorization: Bearer <token>
+```
+
+Returns the project-local Storyboard Tool API skill as a zip archive. The response includes `X-Skill-SHA256`, and the same hash is included in the pairing response.
 
 ### Health
 

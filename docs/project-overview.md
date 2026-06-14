@@ -84,8 +84,10 @@ Storyboard_Projects/
 ## Runtime Model
 
 - Daily development runs with `npm run dev`.
-- The local server defaults to `127.0.0.1:3765`.
-- LAN/Tailscale agent access requires explicit `AGENT_LAN_MODE=true`, `STORYBOARD_HOST=0.0.0.0`, and an `AGENT_API_TOKEN`.
+- The local server defaults to `127.0.0.1:3765` when started directly.
+- The Electron launcher stores Openclaw agent API settings in `%APPDATA%\Storyboard Tool\desktop-config.json` and passes them to the bundled server.
+- Electron supports short-lived pairing codes and stores paired-agent tokens as hashes.
+- Direct server runs still require explicit `AGENT_LAN_MODE=true`, `STORYBOARD_HOST=0.0.0.0`, and an `AGENT_API_TOKEN` for LAN/Tailscale agent access.
 - Desktop packaging is handled through Electron and should be done only at release checkpoints.
 
 ## Related

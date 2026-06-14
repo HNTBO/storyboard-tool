@@ -10,6 +10,14 @@ Quick reference for all API routes in `server.js`.
 
 ---
 
+## Authentication
+
+- `/api/config` and `/api/share/*` are public.
+- `/api/agent/*` uses paired-agent token auth.
+- Main app `/api/*` routes use Clerk browser auth when Clerk is configured. Paired agents can also call these routes with `Authorization: Bearer <token>` or `X-Agent-Api-Token`.
+
+---
+
 ## Config
 
 | Method | Endpoint | Description |
@@ -65,36 +73,6 @@ Quick reference for all API routes in `server.js`.
 | POST | `/api/shots/:id/versions/:version/prompt/:type` | Save version prompt |
 | POST | `/api/shots/:id/versions/:version/upload/:mediaType` | Upload to specific version |
 | DELETE | `/api/shots/:id/versions/:version/media/:type` | Delete version media |
-
----
-
-## Sessions (Per Shot)
-
-Sessions track the creative process for a shot. See [session-schema.md](./session-schema.md) for data structure details.
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/shots/:id/sessions` | List all sessions for a shot |
-| POST | `/api/shots/:id/sessions` | Create new session (body: `{subtitle?}`) |
-| GET | `/api/shots/:id/sessions/:sessionId` | Get session details |
-| PUT | `/api/shots/:id/sessions/:sessionId` | Update session (body: `{subtitle?, status?}`) |
-| DELETE | `/api/shots/:id/sessions/:sessionId` | Delete session |
-
-**Session status values:** `active`, `on_hold`, `completed`, `abandoned`
-
----
-
-## Session Events
-
-Events are the atomic units within a session (prompts, generations, edits, tags, etc.).
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/shots/:id/sessions/:sessionId/events` | List all events |
-| POST | `/api/shots/:id/sessions/:sessionId/events` | Add event (body: `{type, data, parentIds?, metadata?}`) |
-| DELETE | `/api/shots/:id/sessions/:sessionId/events/:eventId` | Delete event |
-
-**Event types:** `chat`, `prompt`, `comment`, `image_gen`, `video_gen`, `image_edit`, `image_ai_edit`, `video_edit`, `video_ai_edit`, `import`, `export`, `upscale`, `tag`, `in_out`, `selection`, `thumbnail`
 
 ---
 
@@ -177,3 +155,17 @@ These routes work without authentication for share link viewers:
 | GET | `/api/share/:token/characters` | Get characters (read-only) |
 | GET | `/api/share/:token/locations` | Get locations (read-only) |
 | GET | `/api/share/:token/objects` | Get objects (read-only) |
+
+---
+
+## Agent API
+
+These routes use paired-agent token authentication instead of Clerk browser auth:
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/agent/pair` | Pair an agent with a short-lived pairing code |
+| GET | `/api/agent/skill/storyboard-tool-api.zip` | Download the matching agent skill bundle |
+| GET | `/api/agent/health` | Check agent API health and active project |
+| GET | `/api/agent/project` | Get active project snapshot |
+| POST | `/api/agent/storyboard/cards/reorder` | Reorder storyboard cards, with optional dry-run |
