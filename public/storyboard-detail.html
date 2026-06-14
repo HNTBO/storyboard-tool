@@ -41,7 +41,13 @@
           <!-- Version Bar (inside media-sections for alignment) -->
           <div class="version-bar version-bar--inline" id="version-bar">
             <div class="version-bar__versions" id="version-buttons"></div>
-            <button class="version-btn version-btn--action" id="create-version-btn" title="Create new version">+ New</button>
+            <div class="version-bar__actions">
+              <button class="version-btn version-btn--panel" id="open-prompt-panel-btn" title="View prompts">
+                <i data-lucide="panel-right-open"></i>
+                <span>Prompts</span>
+              </button>
+              <button class="version-btn version-btn--action" id="create-version-btn" title="Create new version">+ New</button>
+            </div>
           </div>
           <!-- Images Section -->
           <section class="media-section" id="images-section">
@@ -76,6 +82,28 @@
       <a href="storyboard.html" class="back-link" id="back-link">Back to Grid</a>
     </div>
   </main>
+
+  <!-- Prompt Side Panel -->
+  <div id="prompt-panel-backdrop" class="side-panel-backdrop" hidden></div>
+  <aside id="prompt-panel" class="prompt-panel" aria-hidden="true" aria-labelledby="prompt-panel-title">
+    <div class="prompt-panel__header">
+      <div class="prompt-panel__heading">
+        <span class="prompt-panel__eyebrow">Prompts</span>
+        <h2 id="prompt-panel-title">Image Prompt</h2>
+        <span id="prompt-panel-version" class="prompt-panel__version">No version</span>
+      </div>
+      <button class="prompt-panel__close" id="close-prompt-panel" title="Close prompts" aria-label="Close prompts">
+        <i data-lucide="panel-right-close"></i>
+      </button>
+    </div>
+    <div class="prompt-panel__tabs" role="tablist" aria-label="Prompt type">
+      <button class="prompt-panel__tab prompt-panel__tab--active" id="prompt-tab-image" type="button" role="tab" aria-selected="true" data-prompt-tab="image">Image</button>
+      <button class="prompt-panel__tab" id="prompt-tab-video" type="button" role="tab" aria-selected="false" data-prompt-tab="video">Video</button>
+    </div>
+    <div class="prompt-panel__body">
+      <div id="prompt-panel-content" class="markdown-content prompt-panel__content"></div>
+    </div>
+  </aside>
 
   <!-- Delete Confirmation Modal -->
   <div id="delete-modal" class="modal">
@@ -212,6 +240,13 @@
                 <input type="checkbox" id="storyboard-title-toggle" checked>
                 <span>Show title</span>
               </label>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="storyboard-video-label-toggle" checked>
+                <span>Show video label</span>
+              </label>
+              <p class="settings-hint">Show a small Video label on shots that contain one or more videos.</p>
             </div>
           </div>
         </main>

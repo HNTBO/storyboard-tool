@@ -155,9 +155,10 @@ function normalizeAgentApiConfig(config = readDesktopConfig()) {
   const agents = Array.isArray(savedConfig.agents)
     ? savedConfig.agents.map(normalizeAgentRecord).filter(Boolean)
     : [];
+  const activeAgents = agents.filter(agent => !agent.revokedAt);
 
-  if (legacyToken && !agents.some(agent => agent.tokenHash === hashAgentSecret(legacyToken))) {
-    agents.push({
+  if (legacyToken && !activeAgents.some(agent => agent.tokenHash === hashAgentSecret(legacyToken))) {
+    activeAgents.push({
       id: crypto.randomUUID(),
       name: 'Existing Agent',
       type: 'Imported Token',
@@ -178,7 +179,7 @@ function normalizeAgentApiConfig(config = readDesktopConfig()) {
     ? savedConfig.pairing
     : null;
 
-  return { enabled, host, agents, pairing };
+  return { enabled, host, agents: activeAgents, pairing };
 }
 
 function ensureAgentApiConfig() {
@@ -281,15 +282,22 @@ function sanitizeAgentApiConfig(agentApi = ensureAgentApiConfig()) {
     legacyConfigPath: getLegacyConfigPath(),
     lanAddresses: getLanAddresses(),
     pairing: activePairing,
-    agents: agentApi.agents.map(agent => ({
-      id: agent.id,
-      name: agent.name,
-      type: agent.type,
-      createdAt: agent.createdAt,
-      lastUsedAt: agent.lastUsedAt,
-      revokedAt: agent.revokedAt,
-      active: !agent.revokedAt
-    }))
+    agents: agentApi.agents
+      .filter(agent => !agent.revokedAt)
+      .map(agent => ({
+        id: agent.id,
+        name: agent.name,
+        type: agent.type,
+        createdAt: agent.createdAt,
+        lastUsedAt: agent.lastUsedAt,
+        revokedAt: null,
+        active: true
+      }))
+      .sort((a, b) => {
+        const aCreated = Date.parse(a.createdAt) || 0;
+        const bCreated = Date.parse(b.createdAt) || 0;
+        return bCreated - aCreated;
+      })
   };
 }
 
@@ -676,16 +684,15 @@ ipcMain.handle('revoke-agent-token', async (event, { id } = {}) => {
     return { success: false, error: 'Agent id is required.' };
   }
 
-  const now = new Date().toISOString();
   let found = false;
   const agentApi = updateAgentApiConfig(config => ({
     ...config,
-    agents: config.agents.map(agent => {
-      if (agent.id !== id) {
-        return agent;
+    agents: config.agents.filter(agent => {
+      if (agent.id === id) {
+        found = true;
+        return false;
       }
-      found = true;
-      return { ...agent, revokedAt: now };
+      return true;
     })
   }));
 

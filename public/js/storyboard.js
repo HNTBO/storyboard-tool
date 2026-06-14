@@ -5,12 +5,16 @@
 // State
 let storyboardData = null;
 let sortableInstance = null;
+let benchSortableInstance = null;
 let deleteTargetId = null;
 let activeProject = null;
 let shareMode = null; // null = admin mode, object = read-only share info
 
 // DOM Elements
 const grid = document.getElementById('storyboard-grid');
+const benchSection = document.getElementById('bench-section');
+const benchGrid = document.getElementById('bench-grid');
+const benchCount = document.getElementById('bench-count');
 const addShotModal = document.getElementById('add-shot-modal');
 const addShotForm = document.getElementById('add-shot-form');
 const shotTitleInput = document.getElementById('shot-title-input');
@@ -63,6 +67,7 @@ const closeSettingsBtn = document.getElementById('close-settings-btn');
 const columnsSlider = document.getElementById('storyboard-columns-slider');
 const columnsInput = document.getElementById('storyboard-columns-input');
 const titleToggle = document.getElementById('storyboard-title-toggle');
+const videoLabelToggle = document.getElementById('storyboard-video-label-toggle');
 const headerSlider = document.getElementById('header-columns-slider');
 const migrateAssetsBtn = document.getElementById('migrate-assets-btn');
 const agentAccessUnavailable = document.getElementById('agent-access-unavailable');
@@ -80,6 +85,7 @@ const agentList = document.getElementById('agent-list');
 const agentTokenReveal = document.getElementById('agent-token-reveal');
 const agentTokenValue = document.getElementById('agent-token-value');
 const copyAgentTokenBtn = document.getElementById('copy-agent-token-btn');
+const dismissAgentTokenBtn = document.getElementById('dismiss-agent-token-btn');
 
 // Visibility toggles
 const hideAiButtonsToggle = document.getElementById('hide-ai-buttons-toggle');
@@ -93,6 +99,63 @@ let activePairingCode = null;
 
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
+const BENCH_PLACEMENT = 'bench';
+
+function isBenchCard(card) {
+  return card?.placement === BENCH_PLACEMENT || card?.isBenched === true;
+}
+
+function getMainCards() {
+  return (storyboardData?.cards || []).filter(card => card && !isBenchCard(card));
+}
+
+function getBenchCards() {
+  return (storyboardData?.cards || [])
+    .filter(isBenchCard)
+    .sort((a, b) => {
+      const aPos = Number.isInteger(a.benchPosition) && a.benchPosition > 0 ? a.benchPosition : Number.MAX_SAFE_INTEGER;
+      const bPos = Number.isInteger(b.benchPosition) && b.benchPosition > 0 ? b.benchPosition : Number.MAX_SAFE_INTEGER;
+      return aPos - bPos;
+    });
+}
+
+function normalizeBenchPositions() {
+  getBenchCards().forEach((card, index) => {
+    card.placement = BENCH_PLACEMENT;
+    delete card.isBenched;
+    card.gridPosition = 0;
+    card.benchPosition = index + 1;
+  });
+}
+
+function getNextBenchPosition() {
+  return getBenchCards().reduce((max, card) => {
+    return Number.isInteger(card.benchPosition) && card.benchPosition > max
+      ? card.benchPosition
+      : max;
+  }, 0) + 1;
+}
+
+function moveCardDataToBench(card) {
+  card.placement = BENCH_PLACEMENT;
+  delete card.isBenched;
+  card.gridPosition = 0;
+  card.benchPosition = getNextBenchPosition();
+  card.updatedAt = new Date().toISOString();
+}
+
+function moveCardDataToGrid(card) {
+  delete card.placement;
+  delete card.isBenched;
+  delete card.benchPosition;
+  card.updatedAt = new Date().toISOString();
+}
+
+function refreshIcons() {
+  if (typeof lucide !== 'undefined') {
+    lucide.createIcons();
+  }
+}
 
 /**
  * Initialize the application
@@ -540,6 +603,7 @@ function applyGridConfig() {
   if (headerSlider) headerSlider.value = 13 - columns;
   if (statusToggle) statusToggle.checked = storyboardData.gridConfig.showStatus !== false;
   if (titleToggle) titleToggle.checked = storyboardData.gridConfig.showTitle !== false;
+  if (videoLabelToggle) videoLabelToggle.checked = storyboardData.gridConfig.showVideoLabels !== false;
   
   // Visibility toggles
   if (hideAiButtonsToggle) hideAiButtonsToggle.checked = storyboardData.gridConfig.hideAiButtons || false;
@@ -556,20 +620,22 @@ function applyGridConfig() {
 function updateGridStyles() {
   const columns = storyboardData?.gridConfig?.columns || 10;
   document.documentElement.style.setProperty('--grid-columns', columns);
+  const grids = [grid, benchGrid].filter(Boolean);
 
   // Status visibility
-  if (storyboardData?.gridConfig?.showStatus !== false) {
-    grid.classList.remove('hide-status');
-  } else {
-    grid.classList.add('hide-status');
-  }
+  grids.forEach(targetGrid => {
+    targetGrid.classList.toggle('hide-status', storyboardData?.gridConfig?.showStatus === false);
+  });
 
   // Title visibility
-  if (storyboardData?.gridConfig?.showTitle !== false) {
-    grid.classList.remove('hide-titles');
-  } else {
-    grid.classList.add('hide-titles');
-  }
+  grids.forEach(targetGrid => {
+    targetGrid.classList.toggle('hide-titles', storyboardData?.gridConfig?.showTitle === false);
+  });
+
+  // Video label visibility
+  grids.forEach(targetGrid => {
+    targetGrid.classList.toggle('hide-video-labels', storyboardData?.gridConfig?.showVideoLabels === false);
+  });
   
   // Visibility toggles - apply to document.body for global effect
   document.body.classList.toggle('hide-ai-buttons', storyboardData?.gridConfig?.hideAiButtons || false);
@@ -589,7 +655,7 @@ function renderGrid() {
   const cardsByPosition = new Map();
 
   // Index cards by position
-  storyboardData.cards.forEach(card => {
+  getMainCards().forEach(card => {
     cardsByPosition.set(card.gridPosition, card);
   });
 
@@ -607,16 +673,41 @@ function renderGrid() {
   if (!shareMode) {
     grid.appendChild(createAddSlotCard());
   }
+
+  renderBenchGrid();
+  refreshIcons();
+}
+
+function renderBenchGrid() {
+  if (!benchGrid) return;
+
+  const benchCards = getBenchCards();
+  benchGrid.innerHTML = '';
+  benchGrid.classList.toggle('storyboard-grid--bench-empty', benchCards.length === 0);
+
+  if (benchSection) {
+    benchSection.hidden = Boolean(shareMode && benchCards.length === 0);
+  }
+
+  if (benchCount) {
+    benchCount.textContent = `${benchCards.length} ${benchCards.length === 1 ? 'shot' : 'shots'}`;
+  }
+
+  benchCards.forEach((card, index) => {
+    benchGrid.appendChild(createCardElement(card, index + 1, { isBench: true }));
+  });
 }
 
 /**
  * Create a card element
  */
-function createCardElement(card, position) {
+function createCardElement(card, position, options = {}) {
+  const isBench = options.isBench === true;
   const el = document.createElement('div');
-  el.className = 'card';
+  el.className = `card${isBench ? ' card--bench' : ''}`;
   el.dataset.id = card.id;
   el.dataset.position = position;
+  el.dataset.placement = isBench ? BENCH_PLACEMENT : 'grid';
   if (card.folderName) {
     el.dataset.folderName = card.folderName;
   }
@@ -629,25 +720,37 @@ function createCardElement(card, position) {
 
   // Status label
   const statusLabel = card.status.replace('-', ' ');
+  const positionLabel = isBench ? `B${position}` : position;
+  const videoCount = Number.isInteger(card.videoCount) ? card.videoCount : (card.hasVideos ? 1 : 0);
+  const videoLabelHtml = videoCount > 0
+    ? `<span class="card__video-label" title="${videoCount} video${videoCount === 1 ? '' : 's'} in this shot">Video</span>`
+    : '';
+  const actionButtonsHtml = shareMode ? '' : `
+        <button class="card__action-btn ${isBench ? 'card__action-btn--restore' : 'card__action-btn--bench'}" title="${isBench ? 'Restore to grid' : 'Move to bench'}" data-action="${isBench ? 'restore-from-bench' : 'move-to-bench'}">
+          <i data-lucide="${isBench ? 'undo-2' : 'archive'}"></i>
+        </button>
+        <button class="card__action-btn card__action-btn--delete" title="Delete shot" data-action="delete">
+          <i data-lucide="trash-2"></i>
+        </button>
+  `;
 
 
   el.innerHTML = `
     <div class="card__image-area">
       ${thumbnailHtml}
+      ${videoLabelHtml}
       <span class="card__status card__status--${card.status}" data-action="cycle-status" title="Click to change status">
         ${statusLabel}
       </span>
       <div class="card__actions">
-        <button class="card__action-btn card__action-btn--delete" title="Delete shot" data-action="delete">
-          ✕
-        </button>
+        ${actionButtonsHtml}
       </div>
     </div>
     <div class="card__caption">
-      <span class="card__position">${position}</span>
+      <span class="card__position">${positionLabel}</span>
       <span class="card__title">${card.title}</span>
     </div>
-    ${shareMode ? '' : `
+    ${shareMode || isBench ? '' : `
       <span class="card__insert-zone" data-action="insert-after" title="Insert shot after"></span>
       <button class="card__insert-after" data-action="insert-after" tabindex="-1" title="Insert shot after">+</button>
     `}
@@ -685,16 +788,38 @@ function createCardElement(card, position) {
   });
 
   // Status cycling
-  el.querySelector('[data-action="cycle-status"]').addEventListener('click', async (e) => {
-    e.stopPropagation();
-    await cycleStatus(card.id);
-  });
+  const statusEl = el.querySelector('[data-action="cycle-status"]');
+  if (statusEl) {
+    statusEl.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await cycleStatus(card.id);
+    });
+  }
 
   // Delete button
-  el.querySelector('[data-action="delete"]').addEventListener('click', (e) => {
-    e.stopPropagation();
-    openDeleteModal(card.id, card.title);
-  });
+  const deleteBtn = el.querySelector('[data-action="delete"]');
+  if (deleteBtn) {
+    deleteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openDeleteModal(card.id, card.title);
+    });
+  }
+
+  const moveToBenchBtn = el.querySelector('[data-action="move-to-bench"]');
+  if (moveToBenchBtn) {
+    moveToBenchBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await moveCardToBench(card.id);
+    });
+  }
+
+  const restoreBtn = el.querySelector('[data-action="restore-from-bench"]');
+  if (restoreBtn) {
+    restoreBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await restoreCardFromBench(card.id);
+    });
+  }
 
   // Insert-after: both the visible button and the larger invisible hover zone
   el.querySelectorAll('[data-action="insert-after"]').forEach(insertEl => {
@@ -793,7 +918,7 @@ let pendingDropFiles = null;
  * Close a grid position and shift later cards down by one.
  */
 function closeGridSlot(position) {
-  storyboardData.cards.forEach(card => {
+  getMainCards().forEach(card => {
     if (card.gridPosition > position) {
       card.gridPosition--;
     }
@@ -835,7 +960,7 @@ async function removeSlotAtPosition(position) {
   }
 
   // Check if this slot has a card
-  const hasCard = storyboardData.cards.some(c => c.gridPosition === position);
+  const hasCard = getMainCards().some(c => c.gridPosition === position);
   if (hasCard) {
     Toast.error('Cannot remove slot with a card');
     return;
@@ -860,21 +985,57 @@ async function removeSlotAtPosition(position) {
 function initSortable() {
   if (sortableInstance) {
     sortableInstance.destroy();
+    sortableInstance = null;
   }
+  if (benchSortableInstance) {
+    benchSortableInstance.destroy();
+    benchSortableInstance = null;
+  }
+
+  const sortableGroup = {
+    name: 'storyboard-shots',
+    pull: true,
+    put: true
+  };
 
   sortableInstance = new Sortable(grid, {
     animation: 150,
+    group: sortableGroup,
     ghostClass: 'sortable-ghost',
     chosenClass: 'sortable-chosen',
-    filter: '.card--add-new, .card--empty',
+    filter: '.card--add-new, .card--empty, [data-action]',
     onEnd: handleDragEnd
   });
+
+  if (benchGrid) {
+    benchSortableInstance = new Sortable(benchGrid, {
+      animation: 150,
+      group: sortableGroup,
+      ghostClass: 'sortable-ghost',
+      chosenClass: 'sortable-chosen',
+      filter: '[data-action]',
+      onEnd: handleDragEnd
+    });
+  }
 }
 
 /**
  * Handle drag end - update positions
  */
 async function handleDragEnd(evt) {
+  const movedCard = storyboardData.cards.find(card => card.id === evt.item?.dataset?.id);
+  const movedToBench = benchGrid && evt.to === benchGrid;
+  const movedToGrid = evt.to === grid;
+  const movedFromBench = benchGrid && evt.from === benchGrid;
+
+  if (movedCard) {
+    if (movedToBench) {
+      moveCardDataToBench(movedCard);
+    } else if (movedToGrid) {
+      moveCardDataToGrid(movedCard);
+    }
+  }
+
   // Sortable can insert a card after the trailing "+" add-slot card.
   // Keep that control outside the counted storyboard slots before saving.
   const addSlotCard = grid.querySelector('.card--add-new');
@@ -885,6 +1046,7 @@ async function handleDragEnd(evt) {
   // Update positions based on DOM order
   const newPositions = new Map();
   const slotElements = Array.from(grid.children).filter(el => !el.classList.contains('card--add-new'));
+  storyboardData.gridConfig.totalSlots = slotElements.length;
 
   // Assign positions based on current grid order, ignoring the trailing add-slot control.
   slotElements.forEach((el, index) => {
@@ -893,9 +1055,10 @@ async function handleDragEnd(evt) {
     }
   });
 
-  if (newPositions.size !== storyboardData.cards.length) {
+  const mainCards = getMainCards();
+  if (newPositions.size !== mainCards.length) {
     console.error('Failed to map all cards after reorder:', {
-      expected: storyboardData.cards.length,
+      expected: mainCards.length,
       mapped: newPositions.size
     });
     Toast.error('Failed to save order');
@@ -905,11 +1068,21 @@ async function handleDragEnd(evt) {
   }
 
   // Update card data
-  storyboardData.cards.forEach(card => {
+  mainCards.forEach(card => {
     if (newPositions.has(card.id)) {
       card.gridPosition = newPositions.get(card.id);
     }
   });
+
+  if (benchGrid) {
+    Array.from(benchGrid.children).forEach((el, index) => {
+      const card = storyboardData.cards.find(item => item.id === el.dataset.id);
+      if (card && isBenchCard(card)) {
+        card.benchPosition = index + 1;
+      }
+    });
+  }
+  normalizeBenchPositions();
 
   // Save and re-render
   try {
@@ -918,9 +1091,20 @@ async function handleDragEnd(evt) {
     if (response.cards) {
       storyboardData.cards = response.cards;
     }
+    if (response.gridConfig) {
+      storyboardData.gridConfig = response.gridConfig;
+    }
     renderGrid();
     initSortable();
-    Toast.success('Order saved');
+    if (movedFromBench && movedToBench) {
+      Toast.success('Bench order saved');
+    } else if (movedToBench) {
+      Toast.success('Moved to bench');
+    } else if (movedFromBench && movedToGrid) {
+      Toast.success('Restored to grid');
+    } else {
+      Toast.success('Order saved');
+    }
   } catch (err) {
     console.error('Failed to save order:', err);
     Toast.error('Failed to save order');
@@ -1020,6 +1204,70 @@ async function cycleStatus(cardId) {
   }
 }
 
+async function moveCardToBench(cardId) {
+  const card = storyboardData.cards.find(c => c.id === cardId);
+  if (!card || isBenchCard(card)) return;
+
+  const previousPosition = card.gridPosition;
+  moveCardDataToBench(card);
+  closeGridSlot(previousPosition);
+  normalizeBenchPositions();
+  renderGrid();
+  initSortable();
+
+  try {
+    const response = await API.saveStoryboard(storyboardData);
+    if (response.cards) {
+      storyboardData.cards = response.cards;
+    }
+    if (response.gridConfig) {
+      storyboardData.gridConfig = response.gridConfig;
+    }
+    renderGrid();
+    initSortable();
+    Toast.success('Moved to bench');
+  } catch (err) {
+    console.error('Failed to move shot to bench:', err);
+    Toast.error('Failed to move to bench');
+    storyboardData = await API.getStoryboard();
+    applyGridConfig();
+    renderGrid();
+    initSortable();
+  }
+}
+
+async function restoreCardFromBench(cardId) {
+  const card = storyboardData.cards.find(c => c.id === cardId);
+  if (!card || !isBenchCard(card)) return;
+
+  moveCardDataToGrid(card);
+  storyboardData.gridConfig.totalSlots++;
+  card.gridPosition = storyboardData.gridConfig.totalSlots;
+  normalizeBenchPositions();
+  renderGrid();
+  initSortable();
+
+  try {
+    const response = await API.saveStoryboard(storyboardData);
+    if (response.cards) {
+      storyboardData.cards = response.cards;
+    }
+    if (response.gridConfig) {
+      storyboardData.gridConfig = response.gridConfig;
+    }
+    renderGrid();
+    initSortable();
+    Toast.success('Restored to grid');
+  } catch (err) {
+    console.error('Failed to restore shot from bench:', err);
+    Toast.error('Failed to restore from bench');
+    storyboardData = await API.getStoryboard();
+    applyGridConfig();
+    renderGrid();
+    initSortable();
+  }
+}
+
 /**
  * Open add shot modal
  */
@@ -1072,7 +1320,7 @@ async function handleAddShot(e) {
     if (pendingInsertPosition !== null) {
       // Insert mode: shift later cards down by one and add a new slot
       const insertPos = pendingInsertPosition;
-      storyboardData.cards.forEach(card => {
+      getMainCards().forEach(card => {
         if (card.gridPosition >= insertPos) card.gridPosition++;
       });
       storyboardData.gridConfig.totalSlots++;
@@ -1087,6 +1335,9 @@ async function handleAddShot(e) {
     // Update with server-returned data (includes renamed folders)
     if (response.cards) {
       storyboardData.cards = response.cards;
+    }
+    if (response.gridConfig) {
+      storyboardData.gridConfig = response.gridConfig;
     }
 
     // If files were dropped on empty slot, upload them now
@@ -1154,7 +1405,11 @@ async function handleDelete() {
     } else if (deletedCard) {
       // Older servers may only remove the card; keep the UI behavior compact.
       storyboardData.cards = storyboardData.cards.filter(c => c.id !== deleteTargetId);
-      closeGridSlot(deletedCard.gridPosition);
+      if (!isBenchCard(deletedCard)) {
+        closeGridSlot(deletedCard.gridPosition);
+      } else {
+        normalizeBenchPositions();
+      }
     } else {
       storyboardData.cards = storyboardData.cards.filter(c => c.id !== deleteTargetId);
     }
@@ -1208,7 +1463,7 @@ async function removeSlot() {
   if (totalSlots <= 1) return;
 
   // Check if last slot has a card
-  const hasCardAtLast = storyboardData.cards.some(c => c.gridPosition === totalSlots);
+  const hasCardAtLast = getMainCards().some(c => c.gridPosition === totalSlots);
   if (hasCardAtLast) {
     Toast.error('Cannot remove slot with a card');
     return;
@@ -1559,11 +1814,29 @@ async function copyTextToClipboard(value, successMessage) {
   }
 }
 
+function clearAgentTokenReveal() {
+  if (agentTokenValue) agentTokenValue.textContent = '';
+  if (agentTokenReveal) agentTokenReveal.style.display = 'none';
+}
+
+function showAgentTokenReveal(token) {
+  if (agentTokenValue) agentTokenValue.textContent = token || '';
+  if (agentTokenReveal) agentTokenReveal.style.display = token ? '' : 'none';
+}
+
 function renderAgentList(agents = []) {
   if (!agentList) return;
 
   agentList.innerHTML = '';
-  if (!agents.length) {
+  const visibleAgents = agents
+    .filter(agent => !agent.revokedAt)
+    .sort((a, b) => {
+      const aCreated = Date.parse(a.createdAt) || 0;
+      const bCreated = Date.parse(b.createdAt) || 0;
+      return bCreated - aCreated;
+    });
+
+  if (!visibleAgents.length) {
     const empty = document.createElement('p');
     empty.className = 'settings-hint';
     empty.textContent = 'No agents are paired yet.';
@@ -1571,9 +1844,9 @@ function renderAgentList(agents = []) {
     return;
   }
 
-  agents.forEach(agent => {
+  visibleAgents.forEach(agent => {
     const item = document.createElement('div');
-    item.className = `agent-item ${agent.revokedAt ? 'agent-item--revoked' : ''}`;
+    item.className = 'agent-item';
 
     const info = document.createElement('div');
     const header = document.createElement('div');
@@ -1589,9 +1862,7 @@ function renderAgentList(agents = []) {
 
     const meta = document.createElement('div');
     meta.className = 'agent-item__meta';
-    meta.textContent = agent.revokedAt
-      ? `Revoked ${formatAgentDate(agent.revokedAt)}`
-      : `Created ${formatAgentDate(agent.createdAt)} · Last used ${formatAgentDate(agent.lastUsedAt)}`;
+    meta.textContent = `Created ${formatAgentDate(agent.createdAt)} · Last used ${formatAgentDate(agent.lastUsedAt)}`;
 
     header.appendChild(name);
     header.appendChild(type);
@@ -1602,23 +1873,21 @@ function renderAgentList(agents = []) {
     const actions = document.createElement('div');
     actions.className = 'agent-item__actions';
 
-    if (!agent.revokedAt) {
-      const rotateBtn = document.createElement('button');
-      rotateBtn.type = 'button';
-      rotateBtn.className = 'settings-icon-btn';
-      rotateBtn.title = 'Rotate token';
-      rotateBtn.innerHTML = '<i data-lucide="refresh-cw"></i>';
-      rotateBtn.addEventListener('click', () => rotateAgentToken(agent.id));
-      actions.appendChild(rotateBtn);
+    const rotateBtn = document.createElement('button');
+    rotateBtn.type = 'button';
+    rotateBtn.className = 'settings-icon-btn';
+    rotateBtn.title = 'Rotate token';
+    rotateBtn.innerHTML = '<i data-lucide="refresh-cw"></i>';
+    rotateBtn.addEventListener('click', () => rotateAgentToken(agent.id));
+    actions.appendChild(rotateBtn);
 
-      const revokeBtn = document.createElement('button');
-      revokeBtn.type = 'button';
-      revokeBtn.className = 'settings-icon-btn';
-      revokeBtn.title = 'Revoke agent';
-      revokeBtn.innerHTML = '<i data-lucide="ban"></i>';
-      revokeBtn.addEventListener('click', () => revokeAgentToken(agent.id));
-      actions.appendChild(revokeBtn);
-    }
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'settings-icon-btn';
+    removeBtn.title = 'Remove agent';
+    removeBtn.innerHTML = '<i data-lucide="trash-2"></i>';
+    removeBtn.addEventListener('click', () => revokeAgentToken(agent.id));
+    actions.appendChild(removeBtn);
 
     item.appendChild(actions);
     agentList.appendChild(item);
@@ -1708,6 +1977,7 @@ async function handleAgentAccessToggle() {
     }
     agentAccessState = result.agentAccess;
     activePairingCode = null;
+    clearAgentTokenReveal();
     renderAgentAccess();
     Toast.success(agentAccessState.enabled ? 'Agent access enabled' : 'Agent access disabled');
   } catch (err) {
@@ -1730,6 +2000,7 @@ async function startAgentPairing() {
     agentAccessState = result.agentAccess;
     agentAccessState.pairing = result.pairing;
     activePairingCode = result.pairing.code;
+    clearAgentTokenReveal();
     renderAgentAccess();
     Toast.success('Pairing code created');
   } catch (err) {
@@ -1748,6 +2019,7 @@ async function cancelAgentPairing() {
     }
     agentAccessState = result.agentAccess;
     activePairingCode = null;
+    clearAgentTokenReveal();
     renderAgentAccess();
   } catch (err) {
     console.error('Failed to cancel pairing:', err);
@@ -1764,11 +2036,12 @@ async function revokeAgentToken(id) {
       throw new Error(result.error || 'Failed to revoke agent');
     }
     agentAccessState = result.agentAccess;
+    clearAgentTokenReveal();
     renderAgentAccess();
-    Toast.success('Agent revoked');
+    Toast.success('Agent removed');
   } catch (err) {
-    console.error('Failed to revoke agent:', err);
-    Toast.error(err.message || 'Failed to revoke agent');
+    console.error('Failed to remove agent:', err);
+    Toast.error(err.message || 'Failed to remove agent');
   }
 }
 
@@ -1781,8 +2054,7 @@ async function rotateAgentToken(id) {
       throw new Error(result.error || 'Failed to rotate token');
     }
     agentAccessState = result.agentAccess;
-    if (agentTokenReveal) agentTokenReveal.style.display = '';
-    if (agentTokenValue) agentTokenValue.textContent = result.token;
+    showAgentTokenReveal(result.token);
     renderAgentAccess();
     Toast.success('Token rotated');
   } catch (err) {
@@ -1802,6 +2074,12 @@ function openSettingsModal() {
   if (statusToggle) {
     statusToggle.checked = storyboardData?.gridConfig?.showStatus !== false;
   }
+  if (titleToggle) {
+    titleToggle.checked = storyboardData?.gridConfig?.showTitle !== false;
+  }
+  if (videoLabelToggle) {
+    videoLabelToggle.checked = storyboardData?.gridConfig?.showVideoLabels !== false;
+  }
   // Reinitialize Lucide icons in the modal
   if (typeof lucide !== 'undefined') {
     lucide.createIcons();
@@ -1814,6 +2092,7 @@ function openSettingsModal() {
  */
 function closeSettingsModal() {
   settingsModal.classList.remove('active');
+  clearAgentTokenReveal();
 }
 
 /**
@@ -1862,11 +2141,32 @@ async function handleColumnsChange(value, sourceElement = null) {
  */
 async function handleTitleChange() {
   storyboardData.gridConfig.showTitle = titleToggle.checked;
-  grid.classList.toggle('hide-titles', !titleToggle.checked);
+  [grid, benchGrid].filter(Boolean).forEach(targetGrid => {
+    targetGrid.classList.toggle('hide-titles', !titleToggle.checked);
+  });
   
   // Skip save in share mode - local only
   if (shareMode) return;
   
+  try {
+    await API.saveStoryboard(storyboardData);
+  } catch (err) {
+    console.error('Failed to save config:', err);
+  }
+}
+
+/**
+ * Handle video label visibility toggle
+ */
+async function handleVideoLabelChange() {
+  storyboardData.gridConfig.showVideoLabels = videoLabelToggle.checked;
+  [grid, benchGrid].filter(Boolean).forEach(targetGrid => {
+    targetGrid.classList.toggle('hide-video-labels', !videoLabelToggle.checked);
+  });
+
+  // Skip save in share mode - local only
+  if (shareMode) return;
+
   try {
     await API.saveStoryboard(storyboardData);
   } catch (err) {
@@ -1979,6 +2279,9 @@ function bindEvents() {
   if (copyAgentTokenBtn && agentTokenValue) {
     copyAgentTokenBtn.addEventListener('click', () => copyTextToClipboard(agentTokenValue.textContent, 'Agent token copied'));
   }
+  if (dismissAgentTokenBtn) {
+    dismissAgentTokenBtn.addEventListener('click', clearAgentTokenReveal);
+  }
 
   // Columns slider/input/header sync
   if (headerSlider) headerSlider.step = 1;
@@ -2009,6 +2312,11 @@ function bindEvents() {
   // Title visibility toggle
   if (titleToggle) {
     titleToggle.addEventListener('change', handleTitleChange);
+  }
+
+  // Video label visibility toggle
+  if (videoLabelToggle) {
+    videoLabelToggle.addEventListener('change', handleVideoLabelChange);
   }
 
   // Visibility toggles

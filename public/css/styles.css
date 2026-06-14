@@ -393,6 +393,67 @@ textarea {
   display: none;
 }
 
+.storyboard-grid.hide-video-labels .card__video-label {
+  display: none;
+}
+
+.bench-section {
+  margin-top: var(--spacing-xl);
+  padding-top: var(--spacing-lg);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.bench-section[hidden] {
+  display: none;
+}
+
+.bench-section__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-md);
+}
+
+.bench-section__title {
+  color: var(--text-title);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.bench-section__count {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.storyboard-grid--bench {
+  min-height: 10rem;
+  padding: var(--spacing-md);
+  border: 1px dashed var(--border-accent);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.storyboard-grid--bench:empty::before {
+  content: 'Bench';
+  grid-column: 1 / -1;
+  min-height: 7rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.45;
+}
+
 /* ============================================
    CARDS
    ============================================ */
@@ -411,6 +472,14 @@ textarea {
 
 .card:hover {
   border-color: var(--border-accent);
+}
+
+.card--bench {
+  border-color: rgba(168, 144, 96, 0.45);
+}
+
+.card--bench:hover {
+  border-color: var(--accent-gold);
 }
 
 /* Show grab cursor only when Ctrl is held (via JS class) */
@@ -595,6 +664,27 @@ body.ctrl-held .card:active {
   color: var(--text-primary);
 }
 
+.card__video-label {
+  position: absolute;
+  right: var(--spacing-sm);
+  bottom: var(--spacing-sm);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.74);
+  color: var(--accent-gold-hover);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
 /* Delete button - top RIGHT, appears on hover */
 .card__actions {
   position: absolute;
@@ -628,6 +718,19 @@ body.ctrl-held .card:active {
 .card__action-btn:hover {
   background: rgba(0, 0, 0, 0.9);
   color: var(--text-primary);
+}
+
+.card__action-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.card__action-btn--bench:hover {
+  color: var(--accent-gold-hover);
+}
+
+.card__action-btn--restore:hover {
+  color: var(--accent-green);
 }
 
 .card__action-btn--delete:hover {
@@ -1045,6 +1148,10 @@ body.ctrl-held .card:active {
   grid-template-columns: minmax(0, 1fr) 36px;
   gap: var(--spacing-sm);
   align-items: center;
+}
+
+.settings-copy-row--with-actions {
+  grid-template-columns: minmax(0, 1fr) 36px 36px;
 }
 
 .settings-code {
@@ -2027,6 +2134,14 @@ body.read-only-mode {
   flex-wrap: wrap;
 }
 
+.version-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  flex-shrink: 0;
+  margin-left: var(--spacing-sm);
+}
+
 .version-bar__empty {
   color: var(--text-muted);
   font-size: 0.875rem;
@@ -2071,6 +2186,18 @@ body.read-only-mode {
 
 .version-btn--active.version-btn--has-content::after {
   color: #000;
+}
+
+.version-btn--panel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: auto;
+}
+
+.version-btn--panel svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* ============================================
@@ -2355,6 +2482,190 @@ body.read-only-mode {
   padding: var(--spacing-xl);
 }
 
+/* Prompt side panel */
+.side-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.side-panel-backdrop.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.side-panel-backdrop[hidden] {
+  display: none;
+}
+
+.prompt-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1500;
+  width: min(460px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  background: #111111;
+  border-left: 1px solid var(--border-subtle);
+  box-shadow: -24px 0 48px rgba(0, 0, 0, 0.45);
+  transform: translateX(100%);
+  transition: transform 0.22s ease;
+}
+
+.prompt-panel.active {
+  transform: translateX(0);
+}
+
+body.prompt-panel-open {
+  overflow: hidden;
+}
+
+.prompt-panel__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing-md);
+  padding: var(--spacing-lg);
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.prompt-panel__heading {
+  min-width: 0;
+}
+
+.prompt-panel__eyebrow {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.prompt-panel__header h2 {
+  color: var(--text-primary);
+  font-size: 1.1rem;
+  line-height: 1.2;
+}
+
+.prompt-panel__version {
+  display: inline-flex;
+  margin-top: var(--spacing-xs);
+  color: var(--accent-gold);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.prompt-panel__close {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-muted);
+  transition: all 0.15s ease;
+}
+
+.prompt-panel__close:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.prompt-panel__close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.prompt-panel__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: var(--spacing-sm);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-dark);
+}
+
+.prompt-panel__tab {
+  min-width: 0;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 var(--spacing-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  transition: all 0.15s ease;
+}
+
+.prompt-panel__tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.prompt-panel__tab--active {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.prompt-panel__tab--has-content::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-green);
+}
+
+.prompt-panel__body {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.prompt-panel__content {
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--spacing-lg);
+}
+
+.prompt-panel__content .prompt-block {
+  background: #0b0b0b;
+}
+
+.prompt-panel__content .prompt-empty {
+  padding: calc(var(--spacing-xl) * 2) var(--spacing-lg);
+}
+
+@media (max-width: 640px) {
+  .prompt-panel {
+    width: 100vw;
+  }
+
+  .prompt-panel__header,
+  .prompt-panel__content {
+    padding: var(--spacing-md);
+  }
+}
+
 /* Description display (for character/location/object detail pages) */
 .detail-section__header {
   display: flex;
@@ -2477,6 +2788,7 @@ body.read-only-mode {
 
 /* Read-only mode adjustments for version UI */
 body.read-only-mode #create-version-btn,
+body.read-only-mode #open-prompt-panel-btn,
 body.read-only-mode #image-prompt-buttons,
 body.read-only-mode #video-prompt-buttons {
   display: none !important;
@@ -2771,6 +3083,7 @@ body.read-only-mode #video-prompt-buttons {
 
 /* Read-only mode adjustments */
 body.read-only-mode #create-version-btn,
+body.read-only-mode #open-prompt-panel-btn,
 body.read-only-mode .media-section__buttons,
 body.read-only-mode .gallery__item-delete {
   display: none !important;
@@ -2781,7 +3094,8 @@ body.read-only-mode .gallery__item-delete {
    ============================================ */
 
 /* Hide AI Prompt Buttons (Save Prompt, Preview) in detail page */
-body.hide-ai-buttons .media-section__buttons {
+body.hide-ai-buttons .media-section__buttons,
+body.hide-ai-buttons #open-prompt-panel-btn {
   display: none !important;
 }
 

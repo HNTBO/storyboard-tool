@@ -19,6 +19,8 @@ Example: `017_Castle_Drone_8533361f`
 
 **Key function:** `buildFolderName(position, title, id)` in `server.js`
 
+Benched shots are kept in `storyboard-data.json` with `placement: "bench"` and a separate `benchPosition`. While a shot is on the bench, folder sync uses position `000` for its folder prefix so it stays outside the numbered edit sequence but can still be matched by the immutable 8-character ID suffix.
+
 ## Data Flow
 
 The `folderName` field exists in multiple places that must stay synchronized:

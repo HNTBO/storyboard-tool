@@ -66,8 +66,8 @@ function getShotsDir() {
   return path.join(getProjectDir(), 'shots');
 }
 
-function getAssetsDir() {
-  return path.join(getProjectDir(), 'assets');
+function getAssetsDir(projectDir = getProjectDir()) {
+  return path.join(projectDir, 'assets');
 }
 
 function getBackupsDir() {
@@ -169,10 +169,14 @@ function getAgentApiConfig() {
     : null;
 
   if (agentApi) {
+    const agents = Array.isArray(agentApi.agents)
+      ? agentApi.agents.filter(agent => agent && !agent.revokedAt)
+      : [];
+
     return {
       desktopConfig,
       enabled: agentApi.enabled === true,
-      agents: Array.isArray(agentApi.agents) ? agentApi.agents : [],
+      agents,
       pairing: agentApi.pairing && typeof agentApi.pairing === 'object' ? agentApi.pairing : null
     };
   }
@@ -680,7 +684,8 @@ app.get('/api/share/:token/storyboard', async (req, res) => {
   try {
     const storyboardFile = path.join(PROJECTS_DIR, result.project, 'storyboard-data.json');
     const data = await fs.readFile(storyboardFile, 'utf-8');
-    res.json(JSON.parse(data));
+    const projectDir = path.join(PROJECTS_DIR, result.project);
+    res.json(await addVideoPresenceToStoryboard(ensureStoryboardSlotCoverage(JSON.parse(data)), projectDir));
   } catch (err) {
     console.error('Error reading shared storyboard:', err);
     res.status(500).json({ error: 'Failed to load storyboard' });
@@ -707,15 +712,16 @@ app.get('/api/share/:token/shots/:id', async (req, res) => {
     }
 
     const shotsDir = path.join(PROJECTS_DIR, result.project, 'shots');
-    const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
+    const folderName = getShotFolderName(card);
     const shotDir = path.join(shotsDir, folderName);
 
     // Get versions (same as authenticated endpoint)
     const versions = await getVersionFolders(shotDir);
 
     // Get version data for each version
+    const projectDir = path.join(PROJECTS_DIR, result.project);
     const versionsData = await Promise.all(
-      versions.map(v => getVersionData(shotDir, v, folderName))
+      versions.map(v => getVersionData(shotDir, v, folderName, projectDir))
     );
 
     // Read notes (stays at root level)
@@ -1234,19 +1240,20 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   fileFilter: (req, file, cb) => {
-    const imageExts = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const videoExts = ['.mp4', '.webm', '.mov'];
     const ext = path.extname(file.originalname).toLowerCase();
 
-    if (req.uploadType === 'images' && imageExts.includes(ext)) {
+    if (req.uploadType === 'images' && IMAGE_EXTENSIONS.includes(ext)) {
       cb(null, true);
-    } else if (req.uploadType === 'videos' && videoExts.includes(ext)) {
+    } else if (req.uploadType === 'videos' && VIDEO_EXTENSIONS.includes(ext)) {
       cb(null, true);
     } else {
       cb(new Error(`Invalid file type: ${ext}`), false);
     }
   }
 });
+
+const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov'];
 
 // Default storyboard data
 const DEFAULT_STORYBOARD = {
@@ -1258,6 +1265,31 @@ const DEFAULT_STORYBOARD = {
   },
   cards: []
 };
+
+function isBenchCard(card) {
+  return card?.placement === 'bench' || card?.isBenched === true;
+}
+
+function getMainStoryboardCards(cards = []) {
+  return cards.filter(card => card && !isBenchCard(card));
+}
+
+function normalizeBenchCards(cards = []) {
+  const benchCards = cards
+    .filter(isBenchCard)
+    .sort((a, b) => {
+      const aPos = Number.isInteger(a.benchPosition) && a.benchPosition > 0 ? a.benchPosition : Number.MAX_SAFE_INTEGER;
+      const bPos = Number.isInteger(b.benchPosition) && b.benchPosition > 0 ? b.benchPosition : Number.MAX_SAFE_INTEGER;
+      return aPos - bPos;
+    });
+
+  benchCards.forEach((card, index) => {
+    card.placement = 'bench';
+    delete card.isBenched;
+    card.gridPosition = 0;
+    card.benchPosition = index + 1;
+  });
+}
 
 function ensureStoryboardSlotCoverage(data) {
   if (!data || typeof data !== 'object') {
@@ -1273,18 +1305,38 @@ function ensureStoryboardSlotCoverage(data) {
     data.cards = [];
   }
 
+  normalizeBenchCards(data.cards);
+
   const configuredSlots = Number.isInteger(data.gridConfig.totalSlots)
     ? data.gridConfig.totalSlots
     : DEFAULT_STORYBOARD.gridConfig.totalSlots;
 
-  const maxCardPosition = data.cards.reduce((max, card) => {
-    return Number.isInteger(card.gridPosition) && card.gridPosition > max
+  const maxCardPosition = getMainStoryboardCards(data.cards).reduce((max, card) => {
+    return Number.isInteger(card.gridPosition) && card.gridPosition > 0 && card.gridPosition > max
       ? card.gridPosition
       : max;
   }, 0);
 
   data.gridConfig.totalSlots = Math.max(0, configuredSlots, maxCardPosition);
   return data;
+}
+
+function stripComputedStoryboardFields(data) {
+  if (!data || typeof data !== 'object') {
+    return data;
+  }
+
+  return {
+    ...data,
+    gridConfig: { ...(data.gridConfig || {}) },
+    cards: Array.isArray(data.cards)
+      ? data.cards.map(card => {
+        if (!card || typeof card !== 'object') return card;
+        const { hasVideos, videoCount, ...persistedCard } = card;
+        return persistedCard;
+      })
+      : []
+  };
 }
 
 // Default characters data
@@ -1402,7 +1454,7 @@ async function writeStoryboard(data) {
   const release = await fileLock.acquire(filepath);
   try {
     ensureStoryboardSlotCoverage(data);
-    await fs.writeFile(filepath, JSON.stringify(data, null, 2));
+    await fs.writeFile(filepath, JSON.stringify(stripComputedStoryboardFields(data), null, 2));
   } finally {
     fileLock.release(filepath, release);
   }
@@ -1603,8 +1655,8 @@ async function writeVersionMediaManifest(versionDir, manifest) {
   }, null, 2));
 }
 
-function getAssetDir(mediaType, assetId) {
-  return path.join(getAssetsDir(), mediaType, assetId);
+function getAssetDir(mediaType, assetId, projectDir = getProjectDir()) {
+  return path.join(getAssetsDir(projectDir), mediaType, assetId);
 }
 
 async function findAssetFile(assetDir, asset) {
@@ -1616,8 +1668,8 @@ async function findAssetFile(assetDir, asset) {
   return files.find(file => file !== 'asset.json' && file !== 'prompt.md') || null;
 }
 
-async function readAsset(mediaType, assetId) {
-  const assetDir = getAssetDir(mediaType, assetId);
+async function readAsset(mediaType, assetId, projectDir = getProjectDir()) {
+  const assetDir = getAssetDir(mediaType, assetId, projectDir);
   try {
     const asset = JSON.parse(await fs.readFile(path.join(assetDir, 'asset.json'), 'utf-8'));
     const filename = await findAssetFile(assetDir, asset);
@@ -1667,7 +1719,7 @@ async function getVersionMediaRefs(versionDir, mediaType, legacyFiles) {
   return normalizedRefs;
 }
 
-async function resolveVersionMediaPaths(versionDir, version, shotFolderName, mediaType, extensions) {
+async function resolveVersionMediaPaths(versionDir, version, shotFolderName, mediaType, extensions, projectDir = getProjectDir()) {
   const legacyDir = path.join(versionDir, mediaType);
   const legacyFiles = await getOrderedFilesInDir(legacyDir, extensions);
   const refs = await getVersionMediaRefs(versionDir, mediaType, legacyFiles);
@@ -1682,7 +1734,7 @@ async function resolveVersionMediaPaths(versionDir, version, shotFolderName, med
     }
 
     if (isAssetRef(ref)) {
-      const asset = await readAsset(mediaType, ref.assetId);
+      const asset = await readAsset(mediaType, ref.assetId, projectDir);
       if (asset) {
         paths.push(asset.path);
       }
@@ -1909,7 +1961,7 @@ async function linkAssetsToVersion(versionDir, mediaType, assets) {
   const manifest = await readVersionMediaManifest(versionDir);
   const legacyFiles = await getOrderedFilesInDir(
     path.join(versionDir, mediaType),
-    mediaType === 'images' ? ['.png', '.jpg', '.jpeg', '.webp', '.gif'] : ['.mp4', '.webm', '.mov']
+    mediaType === 'images' ? IMAGE_EXTENSIONS : VIDEO_EXTENSIONS
   );
   const refs = await getVersionMediaRefs(versionDir, mediaType, legacyFiles);
 
@@ -2036,14 +2088,12 @@ async function getNextVersionNumber(shotDir) {
 /**
  * Get version data (images, videos, prompts) for a specific version
  */
-async function getVersionData(shotDir, version, shotFolderName) {
+async function getVersionData(shotDir, version, shotFolderName, projectDir = getProjectDir()) {
   const versionDir = path.join(shotDir, version);
-  const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-  const videoExtensions = ['.mp4', '.webm', '.mov'];
 
   // Resolve both legacy files in the version folder and new asset-pool links.
-  const images = await resolveVersionMediaPaths(versionDir, version, shotFolderName, 'images', imageExtensions);
-  const videos = await resolveVersionMediaPaths(versionDir, version, shotFolderName, 'videos', videoExtensions);
+  const images = await resolveVersionMediaPaths(versionDir, version, shotFolderName, 'images', IMAGE_EXTENSIONS, projectDir);
+  const videos = await resolveVersionMediaPaths(versionDir, version, shotFolderName, 'videos', VIDEO_EXTENSIONS, projectDir);
   
   // Check for prompt files
   let imagePrompt = null;
@@ -2065,6 +2115,47 @@ async function getVersionData(shotDir, version, shotFolderName) {
     hasVideoPrompt: !!videoPrompt,
     imagePrompt,
     videoPrompt
+  };
+}
+
+async function getShotVideoCount(card, projectDir = getProjectDir()) {
+  const folderName = getShotFolderName(card);
+  if (!folderName) return 0;
+
+  const shotDir = path.join(projectDir, 'shots', folderName);
+  const versions = await getVersionFolders(shotDir);
+  let videoCount = 0;
+
+  for (const version of versions) {
+    const versionDir = path.join(shotDir, version);
+    const videos = await resolveVersionMediaPaths(
+      versionDir,
+      version,
+      folderName,
+      'videos',
+      VIDEO_EXTENSIONS,
+      projectDir
+    );
+    videoCount += videos.length;
+  }
+
+  return videoCount;
+}
+
+async function addVideoPresenceToStoryboard(data, projectDir = getProjectDir()) {
+  const storyboard = ensureStoryboardSlotCoverage(data);
+
+  return {
+    ...storyboard,
+    gridConfig: { ...storyboard.gridConfig },
+    cards: await Promise.all((storyboard.cards || []).map(async card => {
+      const videoCount = await getShotVideoCount(card, projectDir);
+      return {
+        ...card,
+        hasVideos: videoCount > 0,
+        videoCount
+      };
+    }))
   };
 }
 
@@ -2317,7 +2408,8 @@ async function syncFoldersWithStoryboard(storyboardData) {
     const renamesRequested = []; // { id, oldName, tempName, finalName }
 
     for (const card of storyboardData.cards) {
-      const expectedName = buildFolderName(card.gridPosition, card.title, card.id);
+      const expectedPosition = isBenchCard(card) ? 0 : card.gridPosition;
+      const expectedName = buildFolderName(expectedPosition, card.title, card.id);
       const currentOnDisk = folderById.get(card.id);
 
       if (currentOnDisk) {
@@ -2449,7 +2541,6 @@ async function syncFoldersWithStoryboard(storyboardData) {
 
 // ============ AUTO-THUMBNAIL WATCHER ============
 
-const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const watchedFolders = new Map(); // Track active watchers
 
 // Check if a shot needs auto-thumbnail and set it
@@ -2983,7 +3074,7 @@ app.delete('/api/snapshots/:id', async (req, res) => {
 app.get('/api/storyboard', async (req, res) => {
   try {
     const data = await readStoryboard();
-    res.json(data);
+    res.json(await addVideoPresenceToStoryboard(data));
   } catch (err) {
     console.error('Error reading storyboard:', err);
     res.status(500).json({ error: 'Failed to read storyboard data' });
@@ -3001,7 +3092,8 @@ app.put('/api/storyboard', async (req, res) => {
     await syncFoldersWithStoryboard(data);
 
     await writeStoryboard(data);
-    res.json({ success: true, cards: data.cards, gridConfig: data.gridConfig });
+    const responseData = await addVideoPresenceToStoryboard(data);
+    res.json({ success: true, cards: responseData.cards, gridConfig: responseData.gridConfig });
   } catch (err) {
     console.error('Error saving storyboard:', err);
     res.status(500).json({ error: 'Failed to save storyboard data' });
@@ -3024,7 +3116,7 @@ app.post('/api/shots', async (req, res) => {
     const storyboard = await readStoryboard();
 
     // Find next available position
-    const usedPositions = storyboard.cards.map(c => c.gridPosition);
+    const usedPositions = getMainStoryboardCards(storyboard.cards).map(c => c.gridPosition);
     let nextPosition = 1;
     while (usedPositions.includes(nextPosition)) {
       nextPosition++;
@@ -3064,7 +3156,7 @@ app.post('/api/shots', async (req, res) => {
     // Start watching the new shot's images folder
     await watchShotFolder(folderName);
 
-    res.json(newCard);
+    res.json({ ...newCard, hasVideos: false, videoCount: 0 });
   } catch (err) {
     console.error('Error creating shot:', err);
     res.status(500).json({ error: 'Failed to create shot' });
@@ -3083,7 +3175,7 @@ app.get('/api/shots/:id', async (req, res) => {
     }
 
     // Use folderName if available, fall back to legacy folderPath for old data
-    const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
+    const folderName = getShotFolderName(card);
     const shotDir = path.join(getShotsDir(), folderName);
 
     // Get versions
@@ -3113,8 +3205,12 @@ app.get('/api/shots/:id', async (req, res) => {
 });
 
 // Helper: Get folder path for a card (handles legacy data)
+function getShotFolderName(card) {
+  return card?.folderName || (card?.folderPath ? card.folderPath.replace('shots/', '') : card?.id);
+}
+
 function getFolderPath(card) {
-  const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : card.id);
+  const folderName = getShotFolderName(card);
   return path.join(getShotsDir(), folderName);
 }
 
@@ -3238,7 +3334,7 @@ app.get('/api/export/edit-manifest.csv', async (req, res) => {
     const storyboard = await readStoryboard();
     const rows = [];
     const cards = [...(storyboard.cards || [])]
-      .filter(card => card && card.id)
+      .filter(card => card && card.id && !isBenchCard(card))
       .sort((a, b) => (a.gridPosition || 0) - (b.gridPosition || 0));
 
     for (const card of cards) {
@@ -4047,12 +4143,13 @@ app.delete('/api/shots/:id', async (req, res) => {
     const card = storyboard.cards[cardIndex];
     const shotDir = getFolderPath(card);
     const deletedPosition = card.gridPosition;
+    const wasBenched = isBenchCard(card);
 
     // Remove from storyboard
     storyboard.cards.splice(cardIndex, 1);
-    if (keepSlot !== 'true' && Number.isInteger(deletedPosition)) {
+    if (!wasBenched && keepSlot !== 'true' && Number.isInteger(deletedPosition)) {
       storyboard.cards.forEach(item => {
-        if (item.gridPosition > deletedPosition) {
+        if (!isBenchCard(item) && item.gridPosition > deletedPosition) {
           item.gridPosition--;
         }
       });
@@ -4067,10 +4164,12 @@ app.delete('/api/shots/:id', async (req, res) => {
       await fs.rm(shotDir, { recursive: true, force: true });
     }
 
+    const responseData = await addVideoPresenceToStoryboard(storyboard);
+
     res.json({
       success: true,
-      cards: storyboard.cards,
-      gridConfig: storyboard.gridConfig
+      cards: responseData.cards,
+      gridConfig: responseData.gridConfig
     });
   } catch (err) {
     console.error('Error deleting shot:', err);
@@ -4091,16 +4190,15 @@ app.get('/api/shots/:id/thumbnail-candidates', async (req, res) => {
     }
 
     const shotDir = getFolderPath(card);
-    const folderName = card.folderName || (card.folderPath ? card.folderPath.replace('shots/', '') : id);
+    const folderName = getShotFolderName(card);
 
-    const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
-    const images = (await getFilesInDir(path.join(shotDir, 'images'), imageExtensions))
+    const images = (await getFilesInDir(path.join(shotDir, 'images'), IMAGE_EXTENSIONS))
       .map(f => `shots/${folderName}/images/${f}`);
     const versions = await getVersionFolders(shotDir);
 
     for (const version of versions) {
       const versionDir = path.join(shotDir, version);
-      const versionImages = await resolveVersionMediaPaths(versionDir, version, folderName, 'images', imageExtensions);
+      const versionImages = await resolveVersionMediaPaths(versionDir, version, folderName, 'images', IMAGE_EXTENSIONS);
       images.push(...versionImages);
     }
 

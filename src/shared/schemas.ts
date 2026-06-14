@@ -25,7 +25,14 @@ export const DesktopConfigFileSchema = z.object({
 export const GridConfigSchema = z.object({
   columns: z.number().int().positive(),
   layout: z.string(),
-  totalSlots: z.number().int().nonnegative()
+  totalSlots: z.number().int().nonnegative(),
+  showStatus: z.boolean().optional(),
+  showTitle: z.boolean().optional(),
+  showVideoLabels: z.boolean().optional(),
+  hideAiButtons: z.boolean().optional(),
+  hideCharacters: z.boolean().optional(),
+  hideLocations: z.boolean().optional(),
+  hideObjects: z.boolean().optional()
 }).passthrough();
 
 export const StoryboardCardSchema = z.object({
@@ -36,6 +43,8 @@ export const StoryboardCardSchema = z.object({
   folderName: z.string().optional(),
   thumbnail: z.string().nullable().optional(),
   status: z.string().optional(),
+  hasVideos: z.boolean().optional(),
+  videoCount: z.number().int().nonnegative().optional(),
   prompt: z.string().optional(),
   notes: z.string().optional()
 }).passthrough();

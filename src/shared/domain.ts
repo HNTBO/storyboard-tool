@@ -27,6 +27,13 @@ export interface GridConfig {
   columns: number;
   layout: "fixed" | "responsive" | string;
   totalSlots: number;
+  showStatus?: boolean;
+  showTitle?: boolean;
+  showVideoLabels?: boolean;
+  hideAiButtons?: boolean;
+  hideCharacters?: boolean;
+  hideLocations?: boolean;
+  hideObjects?: boolean;
 }
 
 export interface StoryboardData {
@@ -43,6 +50,8 @@ export interface StoryboardCard {
   folderName?: string;
   thumbnail?: string | null;
   status?: string;
+  hasVideos?: boolean;
+  videoCount?: number;
   prompt?: string;
   notes?: string;
   [key: string]: unknown;

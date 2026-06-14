@@ -33,6 +33,16 @@ const saveImagePromptBtn = document.getElementById('save-image-prompt-btn');
 const previewImagePromptBtn = document.getElementById('preview-image-prompt-btn');
 const saveVideoPromptBtn = document.getElementById('save-video-prompt-btn');
 const previewVideoPromptBtn = document.getElementById('preview-video-prompt-btn');
+const openPromptPanelBtn = document.getElementById('open-prompt-panel-btn');
+
+// Prompt side panel
+const promptPanel = document.getElementById('prompt-panel');
+const promptPanelBackdrop = document.getElementById('prompt-panel-backdrop');
+const closePromptPanelBtn = document.getElementById('close-prompt-panel');
+const promptPanelTitle = document.getElementById('prompt-panel-title');
+const promptPanelVersion = document.getElementById('prompt-panel-version');
+const promptPanelContent = document.getElementById('prompt-panel-content');
+const promptPanelTabs = document.querySelectorAll('[data-prompt-tab]');
 
 // Lightboxes
 const videoLightbox = document.getElementById('video-lightbox');
@@ -66,6 +76,7 @@ const columnsSlider = document.getElementById('storyboard-columns-slider');
 const columnsInput = document.getElementById('storyboard-columns-input');
 const statusToggle = document.getElementById('storyboard-status-toggle');
 const titleToggle = document.getElementById('storyboard-title-toggle');
+const videoLabelToggle = document.getElementById('storyboard-video-label-toggle');
 
 function getAssetPath(relativePath) {
   if (shareToken) return `/share/${shareToken}/${relativePath}`;
@@ -222,12 +233,16 @@ function renderCurrentVersion() {
     imagesGallery.innerHTML = '<p class="gallery__empty">No images</p>';
     videosGallery.innerHTML = '<p class="gallery__empty">No videos</p>';
     updatePromptButtonStates(null);
+    updatePromptPanelTabs();
+    if (isPromptPanelOpen()) loadPromptPanelContent(promptPanelType);
     return;
   }
 
   renderImages(versionData);
   renderVideos(versionData);
   updatePromptButtonStates(versionData);
+  updatePromptPanelTabs();
+  if (isPromptPanelOpen()) loadPromptPanelContent(promptPanelType);
 }
 
 function getCurrentVersionData() {
@@ -515,6 +530,112 @@ function closeVideoLightbox() {
 // Store current prompt data for block deletion
 let currentPromptData = { type: null, blocks: [] };
 let currentMediaInfoPath = null;
+let promptPanelType = 'image';
+let promptPanelRequestId = 0;
+
+function getPromptTypeLabel(type) {
+  return type === 'video' ? 'Video' : 'Image';
+}
+
+function isPromptPanelOpen() {
+  return promptPanel?.classList.contains('active') || false;
+}
+
+function versionHasPrompt(versionData, type) {
+  if (!versionData) return false;
+  return type === 'video' ? versionData.hasVideoPrompt : versionData.hasImagePrompt;
+}
+
+function updatePromptPanelTabs() {
+  const versionData = getCurrentVersionData();
+
+  promptPanelTabs.forEach(tab => {
+    const type = tab.dataset.promptTab === 'video' ? 'video' : 'image';
+    const isActive = type === promptPanelType;
+    tab.classList.toggle('prompt-panel__tab--active', isActive);
+    tab.classList.toggle('prompt-panel__tab--has-content', versionHasPrompt(versionData, type));
+    tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+  });
+
+  if (promptPanelVersion) {
+    promptPanelVersion.textContent = currentVersion || 'No version';
+  }
+}
+
+async function loadPromptPanelContent(type = promptPanelType) {
+  if (!promptPanelContent) return;
+
+  promptPanelType = type === 'video' ? 'video' : 'image';
+  const requestId = ++promptPanelRequestId;
+  const versionData = getCurrentVersionData();
+
+  if (promptPanelTitle) {
+    promptPanelTitle.textContent = `${getPromptTypeLabel(promptPanelType)} Prompt`;
+  }
+
+  updatePromptPanelTabs();
+
+  if (!currentVersion) {
+    currentPromptData = { type: promptPanelType, blocks: [] };
+    promptPanelContent.innerHTML = '<p class="prompt-empty">Select or create a version to view prompts.</p>';
+    return;
+  }
+
+  if (!versionHasPrompt(versionData, promptPanelType)) {
+    currentPromptData = { type: promptPanelType, blocks: [] };
+    promptPanelContent.innerHTML = renderPromptBlocks([]);
+    return;
+  }
+
+  promptPanelContent.innerHTML = '<p class="prompt-empty">Loading prompt...</p>';
+
+  try {
+    const result = await API.getVersionPrompt(shotId, currentVersion, promptPanelType);
+    if (requestId !== promptPanelRequestId) return;
+
+    const blocks = result?.blocks || [];
+    currentPromptData = { type: promptPanelType, blocks };
+    promptPanelContent.innerHTML = renderPromptBlocks(blocks);
+    refreshIcons();
+  } catch (err) {
+    if (requestId !== promptPanelRequestId) return;
+
+    console.error('Failed to load prompt panel:', err);
+    currentPromptData = { type: promptPanelType, blocks: [] };
+    promptPanelContent.innerHTML = '<p class="prompt-empty">Failed to load this prompt.</p>';
+    Toast.error('Failed to load prompt');
+  }
+}
+
+function openPromptPanel(type = 'image') {
+  if (!promptPanel) return;
+
+  promptPanelType = type === 'video' ? 'video' : 'image';
+  document.body.classList.add('prompt-panel-open');
+  promptPanel.classList.add('active');
+  promptPanel.setAttribute('aria-hidden', 'false');
+
+  if (promptPanelBackdrop) {
+    promptPanelBackdrop.hidden = false;
+    promptPanelBackdrop.classList.add('active');
+  }
+
+  loadPromptPanelContent(promptPanelType);
+}
+
+function closePromptPanel() {
+  if (!promptPanel) return;
+
+  document.body.classList.remove('prompt-panel-open');
+  promptPanel.classList.remove('active');
+  promptPanel.setAttribute('aria-hidden', 'true');
+  currentPromptData = { type: null, blocks: [] };
+
+  if (promptPanelBackdrop) {
+    promptPanelBackdrop.classList.remove('active');
+    promptPanelBackdrop.hidden = true;
+  }
+}
 
 function openMarkdownLightbox(blocks, title, type) {
   markdownLightboxTitle.textContent = title;
@@ -691,23 +812,27 @@ async function handleMediaActionClick(e) {
 
 async function deletePromptBlock(blockId) {
   if (!currentPromptData.type || !currentVersion) return;
+  const promptType = currentPromptData.type;
 
   try {
     Loading.show();
-    await API.deletePromptBlock(shotId, currentVersion, currentPromptData.type, blockId);
+    await API.deletePromptBlock(shotId, currentVersion, promptType, blockId);
 
     // Refresh shot data and re-render
     shotData = await API.getShot(shotId);
+    renderVersionSelector();
     renderCurrentVersion();
 
-    // Refresh the modal content
-    const result = await API.getVersionPrompt(shotId, currentVersion, currentPromptData.type);
-    if (result && result.blocks && result.blocks.length > 0) {
-      currentPromptData.blocks = result.blocks;
-      markdownContent.innerHTML = renderPromptBlocks(result.blocks);
-      refreshIcons();
-    } else {
-      closeMarkdownLightbox();
+    // Refresh the legacy modal if it is still being used somewhere.
+    if (markdownLightbox.classList.contains('active')) {
+      const result = await API.getVersionPrompt(shotId, currentVersion, promptType);
+      if (result && result.blocks && result.blocks.length > 0) {
+        currentPromptData = { type: promptType, blocks: result.blocks };
+        markdownContent.innerHTML = renderPromptBlocks(result.blocks);
+        refreshIcons();
+      } else {
+        closeMarkdownLightbox();
+      }
     }
 
     Toast.success('Prompt deleted');
@@ -732,6 +857,30 @@ async function copyPromptBlock(blockId) {
   } catch (err) {
     console.error('Failed to copy prompt:', err);
     Toast.error('Could not copy prompt');
+  }
+}
+
+async function handlePromptBlockActionClick(e) {
+  const copyBtn = e.target.closest('.prompt-block__copy');
+  if (copyBtn) {
+    e.stopPropagation();
+    const blockId = copyBtn.dataset.blockId;
+    if (blockId) {
+      await copyPromptBlock(blockId);
+    }
+    return;
+  }
+
+  const deleteBtn = e.target.closest('.prompt-block__delete');
+  if (deleteBtn) {
+    e.stopPropagation();
+    const blockId = deleteBtn.dataset.blockId;
+    if (blockId) {
+      const confirmed = await Confirm.show('Are you sure you want to delete this prompt entry?', 'Prompt Entry');
+      if (confirmed) {
+        deletePromptBlock(blockId);
+      }
+    }
   }
 }
 
@@ -774,6 +923,7 @@ async function savePromptFromClipboard(type) {
     Loading.show();
     await API.saveVersionPrompt(shotId, currentVersion, type, clipboardText);
     shotData = await API.getShot(shotId);
+    renderVersionSelector();
     renderCurrentVersion();
     Toast.success(`${type === 'image' ? 'Image' : 'Video'} prompt saved`);
   } catch (err) {
@@ -789,22 +939,7 @@ async function savePromptFromClipboard(type) {
 }
 
 async function previewPrompt(type) {
-  if (!currentVersion) return;
-  try {
-    Loading.show();
-    const result = await API.getVersionPrompt(shotId, currentVersion, type);
-    if (result && result.blocks && result.blocks.length > 0) {
-      const title = `${type === 'image' ? 'Image' : 'Video'} Prompt (${currentVersion})`;
-      openMarkdownLightbox(result.blocks, title, type);
-    } else {
-      Toast.error('No prompt found');
-    }
-  } catch (err) {
-    console.error('Failed to get prompt:', err);
-    Toast.error('Failed to load prompt');
-  } finally {
-    Loading.hide();
-  }
+  openPromptPanel(type);
 }
 
 function setupDragDrop(gallery, mediaType) {
@@ -998,10 +1133,17 @@ function bindEvents() {
   createVersionBtn.addEventListener('click', createNewVersion);
 
   // Prompt buttons
+  openPromptPanelBtn?.addEventListener('click', () => openPromptPanel());
   saveImagePromptBtn.addEventListener('click', () => savePromptFromClipboard('image'));
   saveVideoPromptBtn.addEventListener('click', () => savePromptFromClipboard('video'));
   previewImagePromptBtn.addEventListener('click', () => previewPrompt('image'));
   previewVideoPromptBtn.addEventListener('click', () => previewPrompt('video'));
+
+  closePromptPanelBtn?.addEventListener('click', closePromptPanel);
+  promptPanelBackdrop?.addEventListener('click', closePromptPanel);
+  promptPanelTabs.forEach(tab => {
+    tab.addEventListener('click', () => loadPromptPanelContent(tab.dataset.promptTab));
+  });
 
   // Image gallery (Ctrl+Click to set thumbnail)
   imagesGallery.addEventListener('click', async (e) => {
@@ -1079,39 +1221,20 @@ function bindEvents() {
   });
 
   // Prompt block actions (event delegation)
-  markdownContent.addEventListener('click', async (e) => {
-    const copyBtn = e.target.closest('.prompt-block__copy');
-    if (copyBtn) {
-      e.stopPropagation();
-      const blockId = copyBtn.dataset.blockId;
-      if (blockId) {
-        await copyPromptBlock(blockId);
-      }
-      return;
-    }
-
-    const deleteBtn = e.target.closest('.prompt-block__delete');
-    if (deleteBtn) {
-      e.stopPropagation();
-      const blockId = deleteBtn.dataset.blockId;
-      if (blockId) {
-        const confirmed = await Confirm.show('Are you sure you want to delete this prompt entry?', 'Prompt Entry');
-        if (confirmed) {
-          deletePromptBlock(blockId);
-        }
-      }
-    }
-  });
+  markdownContent.addEventListener('click', handlePromptBlockActionClick);
+  promptPanelContent?.addEventListener('click', handlePromptBlockActionClick);
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeLightbox();
       closeVideoLightbox();
       closeMarkdownLightbox();
+      closePromptPanel();
       closeMediaInfoLightbox();
       closeDeleteModal();
     }
     if (e.target.matches('input, textarea')) return;
+    if (isPromptPanelOpen()) return;
     // Arrow navigation: within lightbox if open, otherwise between shots
     if (e.key === 'ArrowLeft') {
       if (isMediaLightboxOpen()) navigateMediaLightbox(-1);
@@ -1136,6 +1259,7 @@ function bindEvents() {
 
 function bindReadOnlyEvents() {
   createVersionBtn.style.display = 'none';
+  if (openPromptPanelBtn) openPromptPanelBtn.style.display = 'none';
   document.getElementById('images-section').querySelector('.media-section__buttons').style.display = 'none';
   document.getElementById('videos-section').querySelector('.media-section__buttons').style.display = 'none';
 
@@ -1187,8 +1311,10 @@ function bindReadOnlyEvents() {
       closeLightbox();
       closeVideoLightbox();
       closeMarkdownLightbox();
+      closePromptPanel();
       closeMediaInfoLightbox();
     }
+    if (isPromptPanelOpen()) return;
     if (e.key === 'ArrowLeft') {
       if (isMediaLightboxOpen()) navigateMediaLightbox(-1);
       else navigateToShot(prevShotBtn.dataset.shotId);
@@ -1217,6 +1343,7 @@ function openSettingsModal() {
     if (columnsInput) columnsInput.value = config.columns || 10;
     if (statusToggle) statusToggle.checked = config.showStatus !== false;
     if (titleToggle) titleToggle.checked = config.showTitle !== false;
+    if (videoLabelToggle) videoLabelToggle.checked = config.showVideoLabels !== false;
   }
 
   settingsModal.classList.add('active');
@@ -1346,6 +1473,9 @@ function bindSettingsEvents() {
   }
   if (titleToggle) {
     titleToggle.addEventListener('change', handleTitleToggleChange);
+  }
+  if (videoLabelToggle) {
+    videoLabelToggle.addEventListener('change', () => handleVisibilityChange('showVideoLabels', videoLabelToggle.checked));
   }
 
   // Keyboard shortcuts

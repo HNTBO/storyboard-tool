@@ -47,6 +47,13 @@
 
   <main class="main">
     <div id="storyboard-grid" class="storyboard-grid"></div>
+    <section id="bench-section" class="bench-section" aria-labelledby="bench-title">
+      <div class="bench-section__header">
+        <h2 id="bench-title" class="bench-section__title">Bench</h2>
+        <span id="bench-count" class="bench-section__count">0 shots</span>
+      </div>
+      <div id="bench-grid" class="storyboard-grid storyboard-grid--bench"></div>
+    </section>
   </main>
 
   <!-- Add Shot Modal -->
@@ -326,10 +333,13 @@
               </div>
               <div id="agent-token-reveal" class="settings-group agent-token-reveal" style="display: none;">
                 <label class="settings-label">New Token</label>
-                <div class="settings-copy-row">
+                <div class="settings-copy-row settings-copy-row--with-actions">
                   <code id="agent-token-value" class="settings-code"></code>
                   <button id="copy-agent-token-btn" class="settings-icon-btn" title="Copy token" type="button">
                     <i data-lucide="copy"></i>
+                  </button>
+                  <button id="dismiss-agent-token-btn" class="settings-icon-btn" title="Dismiss token" type="button">
+                    <i data-lucide="x"></i>
                   </button>
                 </div>
                 <p class="settings-hint">This token is shown once. Update the agent before closing settings.</p>
@@ -357,6 +367,13 @@
                 <input type="checkbox" id="storyboard-title-toggle" checked>
                 <span>Show title</span>
               </label>
+            </div>
+            <div class="settings-group">
+              <label class="settings-toggle">
+                <input type="checkbox" id="storyboard-video-label-toggle" checked>
+                <span>Show video label</span>
+              </label>
+              <p class="settings-hint">Show a small Video label on shots that contain one or more videos.</p>
             </div>
           </div>
           <!-- Characters Tab -->
