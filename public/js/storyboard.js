@@ -875,20 +875,34 @@ function initSortable() {
  * Handle drag end - update positions
  */
 async function handleDragEnd(evt) {
-  // Get all card elements in new order
-  const cardElements = Array.from(grid.querySelectorAll('.card:not(.card--empty)'));
+  // Sortable can insert a card after the trailing "+" add-slot card.
+  // Keep that control outside the counted storyboard slots before saving.
+  const addSlotCard = grid.querySelector('.card--add-new');
+  if (addSlotCard) {
+    grid.appendChild(addSlotCard);
+  }
 
   // Update positions based on DOM order
   const newPositions = new Map();
-  let position = 1;
+  const slotElements = Array.from(grid.children).filter(el => !el.classList.contains('card--add-new'));
 
-  // Assign positions based on current grid order
-  Array.from(grid.children).forEach((el, index) => {
-    const pos = index + 1;
+  // Assign positions based on current grid order, ignoring the trailing add-slot control.
+  slotElements.forEach((el, index) => {
     if (!el.dataset.empty) {
-      newPositions.set(el.dataset.id, pos);
+      newPositions.set(el.dataset.id, index + 1);
     }
   });
+
+  if (newPositions.size !== storyboardData.cards.length) {
+    console.error('Failed to map all cards after reorder:', {
+      expected: storyboardData.cards.length,
+      mapped: newPositions.size
+    });
+    Toast.error('Failed to save order');
+    renderGrid();
+    initSortable();
+    return;
+  }
 
   // Update card data
   storyboardData.cards.forEach(card => {

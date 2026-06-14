@@ -1259,6 +1259,34 @@ const DEFAULT_STORYBOARD = {
   cards: []
 };
 
+function ensureStoryboardSlotCoverage(data) {
+  if (!data || typeof data !== 'object') {
+    return DEFAULT_STORYBOARD;
+  }
+
+  data.gridConfig = {
+    ...DEFAULT_STORYBOARD.gridConfig,
+    ...(data.gridConfig || {})
+  };
+
+  if (!Array.isArray(data.cards)) {
+    data.cards = [];
+  }
+
+  const configuredSlots = Number.isInteger(data.gridConfig.totalSlots)
+    ? data.gridConfig.totalSlots
+    : DEFAULT_STORYBOARD.gridConfig.totalSlots;
+
+  const maxCardPosition = data.cards.reduce((max, card) => {
+    return Number.isInteger(card.gridPosition) && card.gridPosition > max
+      ? card.gridPosition
+      : max;
+  }, 0);
+
+  data.gridConfig.totalSlots = Math.max(0, configuredSlots, maxCardPosition);
+  return data;
+}
+
 // Default characters data
 const DEFAULT_CHARACTERS = {
   version: 1,
@@ -1365,7 +1393,7 @@ async function cleanupOrphanedSyncFolders() {
 // Helper: Read storyboard data
 async function readStoryboard() {
   const data = await fs.readFile(getStoryboardFile(), 'utf-8');
-  return JSON.parse(data);
+  return ensureStoryboardSlotCoverage(JSON.parse(data));
 }
 
 // Helper: Write storyboard data (with lock to prevent concurrent write corruption)
@@ -1373,6 +1401,7 @@ async function writeStoryboard(data) {
   const filepath = getStoryboardFile();
   const release = await fileLock.acquire(filepath);
   try {
+    ensureStoryboardSlotCoverage(data);
     await fs.writeFile(filepath, JSON.stringify(data, null, 2));
   } finally {
     fileLock.release(filepath, release);
@@ -2966,12 +2995,13 @@ app.get('/api/storyboard', async (req, res) => {
 app.put('/api/storyboard', async (req, res) => {
   try {
     const data = req.body;
+    ensureStoryboardSlotCoverage(data);
 
     // Rename folders if positions/titles changed
     await syncFoldersWithStoryboard(data);
 
     await writeStoryboard(data);
-    res.json({ success: true, cards: data.cards });
+    res.json({ success: true, cards: data.cards, gridConfig: data.gridConfig });
   } catch (err) {
     console.error('Error saving storyboard:', err);
     res.status(500).json({ error: 'Failed to save storyboard data' });

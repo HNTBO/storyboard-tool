@@ -2298,16 +2298,40 @@ body.read-only-mode {
   font-family: var(--font-body);
 }
 
-.prompt-block__delete {
+.prompt-block__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.prompt-block__action {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 1.25rem;
-  line-height: 1;
+  width: 28px;
+  height: 28px;
   cursor: pointer;
-  padding: 2px 6px;
+  padding: 0;
   border-radius: 3px;
   transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.prompt-block__action svg {
+  width: 16px;
+  height: 16px;
+}
+
+.prompt-block__copy:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.prompt-block__delete {
+  font-size: 1.25rem;
+  line-height: 1;
 }
 
 .prompt-block__delete:hover {

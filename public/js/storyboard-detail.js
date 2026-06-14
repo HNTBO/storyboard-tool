@@ -520,6 +520,7 @@ function openMarkdownLightbox(blocks, title, type) {
   markdownLightboxTitle.textContent = title;
   currentPromptData = { type, blocks };
   markdownContent.innerHTML = renderPromptBlocks(blocks);
+  refreshIcons();
   markdownLightbox.classList.add('active');
 }
 
@@ -547,7 +548,12 @@ function renderPromptBlocks(blocks) {
       <div class="prompt-block" data-block-id="${block.id}">
         <div class="prompt-block__header">
           <span class="prompt-block__timestamp">${formattedDate}</span>
-          <button class="prompt-block__delete" data-block-id="${block.id}" title="Delete this prompt">&times;</button>
+          <div class="prompt-block__actions">
+            <button class="prompt-block__action prompt-block__copy" data-block-id="${block.id}" title="Copy this prompt" aria-label="Copy this prompt">
+              <i data-lucide="copy"></i>
+            </button>
+            <button class="prompt-block__action prompt-block__delete" data-block-id="${block.id}" title="Delete this prompt" aria-label="Delete this prompt">&times;</button>
+          </div>
         </div>
         <div class="prompt-block__content">${escapeHtml(block.content)}</div>
       </div>
@@ -699,6 +705,7 @@ async function deletePromptBlock(blockId) {
     if (result && result.blocks && result.blocks.length > 0) {
       currentPromptData.blocks = result.blocks;
       markdownContent.innerHTML = renderPromptBlocks(result.blocks);
+      refreshIcons();
     } else {
       closeMarkdownLightbox();
     }
@@ -709,6 +716,22 @@ async function deletePromptBlock(blockId) {
     Toast.error(err.message || 'Failed to delete prompt');
   } finally {
     Loading.hide();
+  }
+}
+
+async function copyPromptBlock(blockId) {
+  const block = currentPromptData.blocks.find(item => item.id === blockId);
+  if (!block) {
+    Toast.error('Prompt not found');
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(block.content);
+    Toast.success('Prompt copied');
+  } catch (err) {
+    console.error('Failed to copy prompt:', err);
+    Toast.error('Could not copy prompt');
   }
 }
 
@@ -1055,8 +1078,18 @@ function bindEvents() {
     });
   });
 
-  // Prompt block delete buttons (event delegation)
+  // Prompt block actions (event delegation)
   markdownContent.addEventListener('click', async (e) => {
+    const copyBtn = e.target.closest('.prompt-block__copy');
+    if (copyBtn) {
+      e.stopPropagation();
+      const blockId = copyBtn.dataset.blockId;
+      if (blockId) {
+        await copyPromptBlock(blockId);
+      }
+      return;
+    }
+
     const deleteBtn = e.target.closest('.prompt-block__delete');
     if (deleteBtn) {
       e.stopPropagation();
