@@ -53,7 +53,7 @@ Quick reference for all API routes in `server.js`.
 |--------|----------|-------------|
 | GET | `/api/shots/:id` | Get shot details |
 | POST | `/api/shots` | Create new shot |
-| DELETE | `/api/shots/:id` | Delete shot |
+| DELETE | `/api/shots/:id` | Delete shot and close its grid slot by default (`keepSlot=true` preserves the slot) |
 | PUT | `/api/shots/:id/title` | Update shot title |
 | PUT | `/api/shots/:id/notes` | Update shot notes |
 | PUT | `/api/shots/:id/prompts` | Update shot prompts |

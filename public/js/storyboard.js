@@ -790,6 +790,19 @@ function createEmptySlot(position) {
 let pendingDropFiles = null;
 
 /**
+ * Close a grid position and shift later cards down by one.
+ */
+function closeGridSlot(position) {
+  storyboardData.cards.forEach(card => {
+    if (card.gridPosition > position) {
+      card.gridPosition--;
+    }
+  });
+
+  storyboardData.gridConfig.totalSlots = Math.max(0, storyboardData.gridConfig.totalSlots - 1);
+}
+
+/**
  * Create the "+" card at end of grid to add new slot
  */
 function createAddSlotCard() {
@@ -828,14 +841,7 @@ async function removeSlotAtPosition(position) {
     return;
   }
 
-  // Shift cards after this position down by 1
-  storyboardData.cards.forEach(card => {
-    if (card.gridPosition > position) {
-      card.gridPosition--;
-    }
-  });
-
-  storyboardData.gridConfig.totalSlots--;
+  closeGridSlot(position);
   renderGrid();
   initSortable();
 
@@ -1122,13 +1128,22 @@ async function handleDelete() {
   if (!deleteTargetId) return;
 
   const deleteFolder = deleteFolderCheckbox.checked;
+  const deletedCard = storyboardData.cards.find(c => c.id === deleteTargetId);
 
   try {
     Loading.show();
-    await API.deleteShot(deleteTargetId, deleteFolder);
+    const response = await API.deleteShot(deleteTargetId, deleteFolder);
 
-    // Remove from local data
-    storyboardData.cards = storyboardData.cards.filter(c => c.id !== deleteTargetId);
+    if (response.cards && response.gridConfig) {
+      storyboardData.cards = response.cards;
+      storyboardData.gridConfig = response.gridConfig;
+    } else if (deletedCard) {
+      // Older servers may only remove the card; keep the UI behavior compact.
+      storyboardData.cards = storyboardData.cards.filter(c => c.id !== deleteTargetId);
+      closeGridSlot(deletedCard.gridPosition);
+    } else {
+      storyboardData.cards = storyboardData.cards.filter(c => c.id !== deleteTargetId);
+    }
 
     closeDeleteModal();
     renderGrid();

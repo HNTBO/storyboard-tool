@@ -267,9 +267,9 @@ const API = {
   /**
    * Delete a shot
    */
-  async deleteShot(id, deleteFolder = false) {
+  async deleteShot(id, deleteFolder = false, keepSlot = false) {
     const response = await fetch(
-      `/api/shots/${encodeURIComponent(id)}?deleteFolder=${deleteFolder}`,
+      `/api/shots/${encodeURIComponent(id)}?deleteFolder=${deleteFolder}&keepSlot=${keepSlot}`,
       { method: 'DELETE' }
     );
     if (!response.ok) {

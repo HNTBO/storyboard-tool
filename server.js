@@ -4005,7 +4005,7 @@ app.put('/api/shots/:id/thumbnail', async (req, res) => {
 app.delete('/api/shots/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { deleteFolder } = req.query;
+    const { deleteFolder, keepSlot } = req.query;
 
     const storyboard = await readStoryboard();
     const cardIndex = storyboard.cards.findIndex(c => c.id === id);
@@ -4016,9 +4016,20 @@ app.delete('/api/shots/:id', async (req, res) => {
 
     const card = storyboard.cards[cardIndex];
     const shotDir = getFolderPath(card);
+    const deletedPosition = card.gridPosition;
 
     // Remove from storyboard
     storyboard.cards.splice(cardIndex, 1);
+    if (keepSlot !== 'true' && Number.isInteger(deletedPosition)) {
+      storyboard.cards.forEach(item => {
+        if (item.gridPosition > deletedPosition) {
+          item.gridPosition--;
+        }
+      });
+      storyboard.gridConfig.totalSlots = Math.max(0, storyboard.gridConfig.totalSlots - 1);
+      await syncFoldersWithStoryboard(storyboard);
+    }
+
     await writeStoryboard(storyboard);
 
     // Optionally delete folder
@@ -4026,7 +4037,11 @@ app.delete('/api/shots/:id', async (req, res) => {
       await fs.rm(shotDir, { recursive: true, force: true });
     }
 
-    res.json({ success: true });
+    res.json({
+      success: true,
+      cards: storyboard.cards,
+      gridConfig: storyboard.gridConfig
+    });
   } catch (err) {
     console.error('Error deleting shot:', err);
     res.status(500).json({ error: 'Failed to delete shot' });
