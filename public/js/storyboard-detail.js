@@ -12,6 +12,11 @@ let currentVersion = null;
 let deleteTarget = null; // {type: 'image'|'video'|'version', path?, version?}
 
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
+const PROMPT_PANEL_STORAGE_KEY = 'storyboardPromptPanelWidth';
+const PROMPT_PANEL_DEFAULT_WIDTH = 460;
+const PROMPT_PANEL_MIN_WIDTH = 340;
+const PROMPT_PANEL_MAX_WIDTH = 820;
+const PROMPT_PANEL_COMPACT_WIDTH = 860;
 
 // DOM Elements
 const shotTitle = document.getElementById('shot-title');
@@ -38,6 +43,7 @@ const openPromptPanelBtn = document.getElementById('open-prompt-panel-btn');
 // Prompt side panel
 const promptPanel = document.getElementById('prompt-panel');
 const promptPanelBackdrop = document.getElementById('prompt-panel-backdrop');
+const promptPanelResizeHandle = document.getElementById('prompt-panel-resize-handle');
 const closePromptPanelBtn = document.getElementById('close-prompt-panel');
 const promptPanelTitle = document.getElementById('prompt-panel-title');
 const promptPanelVersion = document.getElementById('prompt-panel-version');
@@ -86,6 +92,7 @@ function getAssetPath(relativePath) {
 async function init() {
   Toast.init();
   Loading.init();
+  initializePromptPanelWidth();
 
   const params = new URLSearchParams(window.location.search);
   shotId = params.get('shot');
@@ -273,20 +280,168 @@ function renderImages(versionData) {
 }
 
 function renderVideos(versionData) {
+  resetActiveGalleryVideoScrub();
+
   if (!versionData.videos || versionData.videos.length === 0) {
     videosGallery.innerHTML = `<p class="gallery__empty">No videos in ${currentVersion}</p>`;
     return;
   }
 
-  videosGallery.innerHTML = versionData.videos.map(vidPath => `
-    <div class="gallery__item" data-path="${vidPath}" data-type="video" title="Click to play • Ctrl+drag to reorder">
-      <video src="${getAssetPath(vidPath)}" preload="metadata"></video>
-      <div class="gallery__item-overlay">▶</div>
-      ${renderMediaActions(vidPath)}
-      <button class="gallery__item-delete" data-path="${vidPath}" data-media="video" title="Delete video">🗑</button>
-    </div>
-  `).join('');
+  videosGallery.innerHTML = versionData.videos.map(vidPath => {
+    const isSelected = shotData.thumbnailPath === vidPath;
+    const posterPath = isSelected && shotData.thumbnailPosterPath ? getAssetPath(shotData.thumbnailPosterPath) : '';
+    const posterAttr = posterPath ? ` poster="${escapeAttribute(posterPath)}"` : '';
+    const thumbnailTime = isSelected && Number.isFinite(Number(shotData.thumbnailTime)) ? Number(shotData.thumbnailTime) : 0;
+    return `
+      <div class="gallery__item gallery__item--video ${isSelected ? 'selected' : ''}"
+           data-path="${vidPath}"
+           data-type="video"
+           title="Click to play • Ctrl+Click to set as thumbnail • Ctrl+drag to reorder">
+        <video src="${getAssetPath(vidPath)}" preload="metadata"${posterAttr} data-thumbnail-time="${thumbnailTime}"></video>
+        <div class="gallery__item-overlay">▶</div>
+        <span class="gallery__item-scrub-indicator" aria-hidden="true"></span>
+        ${renderMediaActions(vidPath)}
+        <button class="gallery__item-delete" data-path="${vidPath}" data-media="video" title="Delete video">🗑</button>
+      </div>
+    `;
+  }).join('');
+  syncSelectedVideoThumbnailFrames();
+  setupVideoGalleryScrub();
   refreshIcons();
+}
+
+function resetActiveGalleryVideoScrub() {
+  if (activeGalleryVideoReset) {
+    activeGalleryVideoReset();
+    activeGalleryVideoReset = null;
+  }
+}
+
+function clampScrubRatio(value) {
+  return Math.min(1, Math.max(0, value));
+}
+
+function seekGalleryVideo(video, time) {
+  try {
+    video.currentTime = time;
+  } catch { }
+}
+
+function setupVideoGalleryScrub() {
+  videosGallery.querySelectorAll('.gallery__item--video').forEach(setupVideoGalleryItemScrub);
+}
+
+function setupVideoGalleryItemScrub(item) {
+  const video = item.querySelector('video');
+  const indicator = item.querySelector('.gallery__item-scrub-indicator');
+  if (!video) return;
+
+  const restingTime = Number.isFinite(Number(video.dataset.thumbnailTime)) ? Number(video.dataset.thumbnailTime) : 0;
+  let pendingTime = null;
+  let seekFrame = null;
+  let isScrubbing = false;
+
+  const scheduleSeek = (time) => {
+    pendingTime = time;
+    if (seekFrame) return;
+
+    seekFrame = requestAnimationFrame(() => {
+      seekFrame = null;
+      if (pendingTime === null) return;
+      seekGalleryVideo(video, pendingTime);
+      pendingTime = null;
+    });
+  };
+
+  const handleDocumentMouseMove = (e) => {
+    if (!item.contains(e.target)) {
+      resetPreview();
+    }
+  };
+
+  function setScrubbingActive(active) {
+    if (!active) {
+      if (!isScrubbing) return;
+
+      isScrubbing = false;
+      item.classList.remove('gallery__item--scrubbing');
+      document.removeEventListener('mousemove', handleDocumentMouseMove);
+
+      if (activeGalleryVideoReset === resetPreview) {
+        activeGalleryVideoReset = null;
+      }
+      return;
+    }
+
+    if (activeGalleryVideoReset && activeGalleryVideoReset !== resetPreview) {
+      activeGalleryVideoReset();
+    }
+
+    if (!isScrubbing) {
+      isScrubbing = true;
+      activeGalleryVideoReset = resetPreview;
+      document.addEventListener('mousemove', handleDocumentMouseMove);
+    }
+
+    item.classList.add('gallery__item--scrubbing');
+  }
+
+  function resetPreview() {
+    setScrubbingActive(false);
+    item.classList.remove('gallery__item--scrubbing');
+
+    if (indicator) {
+      indicator.style.opacity = '0';
+      indicator.style.transform = 'scaleX(0)';
+    }
+
+    video.pause();
+
+    if (video.readyState > 0) {
+      scheduleSeek(restingTime);
+    }
+  }
+
+  video.addEventListener('loadedmetadata', () => {
+    seekGalleryVideo(video, restingTime);
+  }, { once: true });
+
+  item.addEventListener('mousemove', (e) => {
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+
+    const rect = item.getBoundingClientRect();
+    const ratio = clampScrubRatio((e.clientX - rect.left) / rect.width);
+    const targetTime = ratio * Math.max(video.duration - 0.04, 0);
+
+    setScrubbingActive(true);
+    if (indicator) {
+      indicator.style.opacity = '1';
+      indicator.style.transform = `scaleX(${ratio})`;
+    }
+    scheduleSeek(targetTime);
+  });
+
+  item.addEventListener('mouseleave', resetPreview);
+  item.addEventListener('pointerleave', resetPreview);
+}
+
+function syncSelectedVideoThumbnailFrames() {
+  videosGallery.querySelectorAll('.gallery__item.selected video[data-thumbnail-time]').forEach(video => {
+    const thumbnailTime = Number(video.dataset.thumbnailTime);
+    if (!Number.isFinite(thumbnailTime)) return;
+
+    const seekToThumbnailTime = () => {
+      try {
+        video.currentTime = thumbnailTime;
+      } catch { }
+    };
+
+    if (video.readyState > 0) {
+      seekToThumbnailTime();
+    } else {
+      video.addEventListener('loadedmetadata', seekToThumbnailTime, { once: true });
+    }
+  });
 }
 
 function refreshIcons() {
@@ -376,10 +531,13 @@ async function confirmDelete() {
   }
 }
 
-async function setThumbnail(imagePath) {
+async function setThumbnail(mediaPath) {
   try {
-    await API.setThumbnail(shotId, imagePath);
-    shotData.thumbnailPath = imagePath;
+    const result = await API.setThumbnail(shotId, mediaPath);
+    shotData.thumbnailPath = result.thumbnailPath ?? mediaPath;
+    shotData.thumbnailPosterPath = result.thumbnailPosterPath || null;
+    shotData.thumbnailTime = Number.isFinite(Number(result.thumbnailTime)) ? Number(result.thumbnailTime) : null;
+    shotData.thumbnailAnalysis = result.thumbnailAnalysis || null;
     renderCurrentVersion();
     Toast.success('Thumbnail updated');
   } catch (err) {
@@ -532,6 +690,8 @@ let currentPromptData = { type: null, blocks: [] };
 let currentMediaInfoPath = null;
 let promptPanelType = 'image';
 let promptPanelRequestId = 0;
+let isPromptPanelResizing = false;
+let activeGalleryVideoReset = null;
 
 function getPromptTypeLabel(type) {
   return type === 'video' ? 'Video' : 'Image';
@@ -539,6 +699,104 @@ function getPromptTypeLabel(type) {
 
 function isPromptPanelOpen() {
   return promptPanel?.classList.contains('active') || false;
+}
+
+function isCompactPromptPanelLayout() {
+  return window.innerWidth <= PROMPT_PANEL_COMPACT_WIDTH;
+}
+
+function getPromptPanelMaxWidth() {
+  if (isCompactPromptPanelLayout()) return window.innerWidth;
+  return Math.max(PROMPT_PANEL_MIN_WIDTH, Math.min(PROMPT_PANEL_MAX_WIDTH, Math.floor(window.innerWidth * 0.64)));
+}
+
+function clampPromptPanelWidth(width) {
+  const numericWidth = Number(width);
+  const targetWidth = Number.isFinite(numericWidth) ? numericWidth : PROMPT_PANEL_DEFAULT_WIDTH;
+  return Math.min(Math.max(targetWidth, PROMPT_PANEL_MIN_WIDTH), getPromptPanelMaxWidth());
+}
+
+function setPromptPanelWidth(width, persist = true) {
+  const nextWidth = clampPromptPanelWidth(width);
+  document.body.style.setProperty('--prompt-panel-width', `${nextWidth}px`);
+
+  if (persist && !isCompactPromptPanelLayout()) {
+    localStorage.setItem(PROMPT_PANEL_STORAGE_KEY, String(nextWidth));
+  }
+
+  return nextWidth;
+}
+
+function getStoredPromptPanelWidth() {
+  const storedWidth = Number(localStorage.getItem(PROMPT_PANEL_STORAGE_KEY));
+  return Number.isFinite(storedWidth) && storedWidth > 0 ? storedWidth : PROMPT_PANEL_DEFAULT_WIDTH;
+}
+
+function syncPromptPanelBackdrop() {
+  if (!promptPanelBackdrop) return;
+
+  const shouldShowBackdrop = isPromptPanelOpen() && isCompactPromptPanelLayout();
+  promptPanelBackdrop.hidden = !shouldShowBackdrop;
+  promptPanelBackdrop.classList.toggle('active', shouldShowBackdrop);
+}
+
+function initializePromptPanelWidth() {
+  setPromptPanelWidth(getStoredPromptPanelWidth(), false);
+
+  window.addEventListener('resize', () => {
+    setPromptPanelWidth(getStoredPromptPanelWidth(), false);
+    syncPromptPanelBackdrop();
+  });
+}
+
+function beginPromptPanelResize(e) {
+  if (!promptPanel || isCompactPromptPanelLayout()) return;
+
+  e.preventDefault();
+  isPromptPanelResizing = true;
+  document.body.classList.add('prompt-panel-resizing');
+  promptPanelResizeHandle?.setPointerCapture?.(e.pointerId);
+
+  window.addEventListener('pointermove', resizePromptPanel);
+  window.addEventListener('pointerup', endPromptPanelResize, { once: true });
+  resizePromptPanel(e);
+}
+
+function resizePromptPanel(e) {
+  if (!isPromptPanelResizing) return;
+  setPromptPanelWidth(window.innerWidth - e.clientX);
+}
+
+function endPromptPanelResize() {
+  if (!isPromptPanelResizing) return;
+
+  isPromptPanelResizing = false;
+  document.body.classList.remove('prompt-panel-resizing');
+  window.removeEventListener('pointermove', resizePromptPanel);
+}
+
+function handlePromptPanelResizeKey(e) {
+  if (!promptPanelResizeHandle || isCompactPromptPanelLayout()) return;
+
+  const currentWidth = parseInt(getComputedStyle(document.body).getPropertyValue('--prompt-panel-width'), 10) || getStoredPromptPanelWidth();
+  let nextWidth = currentWidth;
+
+  if (e.key === 'ArrowLeft') nextWidth = currentWidth + 24;
+  else if (e.key === 'ArrowRight') nextWidth = currentWidth - 24;
+  else if (e.key === 'Home') nextWidth = PROMPT_PANEL_MIN_WIDTH;
+  else if (e.key === 'End') nextWidth = getPromptPanelMaxWidth();
+  else return;
+
+  e.preventDefault();
+  setPromptPanelWidth(nextWidth);
+}
+
+function togglePromptPanel() {
+  if (isPromptPanelOpen()) {
+    closePromptPanel();
+  } else {
+    openPromptPanel(promptPanelType || 'image');
+  }
 }
 
 function versionHasPrompt(versionData, type) {
@@ -614,11 +872,7 @@ function openPromptPanel(type = 'image') {
   document.body.classList.add('prompt-panel-open');
   promptPanel.classList.add('active');
   promptPanel.setAttribute('aria-hidden', 'false');
-
-  if (promptPanelBackdrop) {
-    promptPanelBackdrop.hidden = false;
-    promptPanelBackdrop.classList.add('active');
-  }
+  syncPromptPanelBackdrop();
 
   loadPromptPanelContent(promptPanelType);
 }
@@ -630,11 +884,7 @@ function closePromptPanel() {
   promptPanel.classList.remove('active');
   promptPanel.setAttribute('aria-hidden', 'true');
   currentPromptData = { type: null, blocks: [] };
-
-  if (promptPanelBackdrop) {
-    promptPanelBackdrop.classList.remove('active');
-    promptPanelBackdrop.hidden = true;
-  }
+  syncPromptPanelBackdrop();
 }
 
 function openMarkdownLightbox(blocks, title, type) {
@@ -1144,6 +1394,8 @@ function bindEvents() {
   promptPanelTabs.forEach(tab => {
     tab.addEventListener('click', () => loadPromptPanelContent(tab.dataset.promptTab));
   });
+  promptPanelResizeHandle?.addEventListener('pointerdown', beginPromptPanelResize);
+  promptPanelResizeHandle?.addEventListener('keydown', handlePromptPanelResizeKey);
 
   // Image gallery (Ctrl+Click to set thumbnail)
   imagesGallery.addEventListener('click', async (e) => {
@@ -1190,7 +1442,14 @@ function bindEvents() {
 
     const item = e.target.closest('.gallery__item');
     if (!item) return;
-    openMediaLightbox(item.dataset.path);
+
+    if (e.ctrlKey) {
+      // Ctrl+Click to set as thumbnail
+      e.preventDefault();
+      setThumbnail(item.dataset.path);
+    } else {
+      openMediaLightbox(item.dataset.path);
+    }
   });
 
   // Delete modal
@@ -1225,6 +1484,12 @@ function bindEvents() {
   promptPanelContent?.addEventListener('click', handlePromptBlockActionClick);
 
   document.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      togglePromptPanel();
+      return;
+    }
+
     if (e.key === 'Escape') {
       closeLightbox();
       closeVideoLightbox();

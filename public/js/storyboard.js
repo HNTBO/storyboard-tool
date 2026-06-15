@@ -100,6 +100,8 @@ let activePairingCode = null;
 // Status cycle order
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
 const BENCH_PLACEMENT = 'bench';
+const VIDEO_THUMBNAIL_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v']);
+let activeVideoThumbnailReset = null;
 
 function isBenchCard(card) {
   return card?.placement === BENCH_PLACEMENT || card?.isBenched === true;
@@ -256,6 +258,166 @@ function getAssetPath(relativePath) {
     return `/share/${shareMode.token}/${relativePath}`;
   }
   return `/${relativePath}`;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text || '';
+  return div.innerHTML;
+}
+
+function escapeAttribute(text) {
+  return escapeHtml(text).replace(/"/g, '&quot;');
+}
+
+function getPathExtension(pathValue) {
+  const pathWithoutQuery = String(pathValue || '').split('?')[0];
+  const filename = pathWithoutQuery.split('/').pop() || '';
+  const extension = filename.includes('.') ? filename.split('.').pop() : '';
+  return extension.toLowerCase();
+}
+
+function isVideoThumbnailPath(pathValue) {
+  return VIDEO_THUMBNAIL_EXTENSIONS.has(getPathExtension(pathValue));
+}
+
+function renderCardThumbnail(card) {
+  if (!card.thumbnailPath) return '';
+
+  const assetPath = getAssetPath(card.thumbnailPath);
+  const safeAssetPath = escapeAttribute(assetPath);
+  const safeTitle = escapeAttribute(card.title || 'Shot thumbnail');
+
+  if (isVideoThumbnailPath(card.thumbnailPath)) {
+    const thumbnailTime = Number.isFinite(Number(card.thumbnailTime)) ? Number(card.thumbnailTime) : 0;
+    const posterHtml = card.thumbnailPosterPath
+      ? `<img class="card__thumbnail card__thumbnail-poster" src="${escapeAttribute(getAssetPath(card.thumbnailPosterPath))}" alt="" aria-hidden="true" loading="lazy">`
+      : '';
+
+    return `
+      <video class="card__thumbnail card__thumbnail--video"
+             src="${safeAssetPath}"
+             muted
+             playsinline
+             preload="metadata"
+             aria-label="${safeTitle} video thumbnail"
+             data-thumbnail-time="${thumbnailTime}"
+             data-video-thumbnail></video>
+      ${posterHtml}
+      <span class="card__thumbnail-scrub-indicator" aria-hidden="true"></span>
+    `;
+  }
+
+  return `<img class="card__thumbnail" src="${safeAssetPath}" alt="${safeTitle}" loading="lazy">`;
+}
+
+function clampRatio(value) {
+  return Math.min(1, Math.max(0, value));
+}
+
+function seekVideoThumbnail(video, time) {
+  try {
+    video.currentTime = time;
+  } catch (err) {
+    // Some codecs reject seeks until enough metadata is available.
+  }
+}
+
+function setupVideoThumbnailScrub(cardEl) {
+  const video = cardEl.querySelector('[data-video-thumbnail]');
+  const imageArea = cardEl.querySelector('.card__image-area');
+  if (!video || !imageArea) return;
+
+  const indicator = cardEl.querySelector('.card__thumbnail-scrub-indicator');
+  const poster = cardEl.querySelector('.card__thumbnail-poster');
+  const restingTime = Number.isFinite(Number(video.dataset.thumbnailTime)) ? Number(video.dataset.thumbnailTime) : 0;
+  let pendingTime = null;
+  let seekFrame = null;
+  let isScrubbing = false;
+
+  const scheduleSeek = (time) => {
+    pendingTime = time;
+    if (seekFrame) return;
+
+    seekFrame = requestAnimationFrame(() => {
+      seekFrame = null;
+      if (pendingTime === null) return;
+      seekVideoThumbnail(video, pendingTime);
+      pendingTime = null;
+    });
+  };
+
+  const handleDocumentMouseMove = (e) => {
+    if (!cardEl.contains(e.target)) {
+      resetPreview();
+    }
+  };
+
+  function setScrubbingActive(active) {
+    if (!active) {
+      if (!isScrubbing) return;
+
+      isScrubbing = false;
+      imageArea.classList.remove('card__image-area--scrubbing');
+      document.removeEventListener('mousemove', handleDocumentMouseMove);
+
+      if (activeVideoThumbnailReset === resetPreview) {
+        activeVideoThumbnailReset = null;
+      }
+      return;
+    }
+
+    if (activeVideoThumbnailReset && activeVideoThumbnailReset !== resetPreview) {
+      activeVideoThumbnailReset();
+    }
+
+    if (!isScrubbing) {
+      isScrubbing = true;
+      activeVideoThumbnailReset = resetPreview;
+      document.addEventListener('mousemove', handleDocumentMouseMove);
+    }
+
+    imageArea.classList.add('card__image-area--scrubbing');
+  }
+
+  function resetPreview() {
+    setScrubbingActive(false);
+    imageArea.classList.remove('card__image-area--scrubbing');
+    if (indicator) {
+      indicator.style.opacity = '0';
+      indicator.style.transform = 'scaleX(0)';
+    }
+    if (poster) poster.style.opacity = '1';
+    video.pause();
+
+    if (video.readyState > 0) {
+      scheduleSeek(restingTime);
+    }
+  }
+
+  video.addEventListener('loadedmetadata', () => {
+    seekVideoThumbnail(video, restingTime);
+  }, { once: true });
+
+  imageArea.addEventListener('mousemove', (e) => {
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+
+    const rect = imageArea.getBoundingClientRect();
+    const ratio = clampRatio((e.clientX - rect.left) / rect.width);
+    const targetTime = ratio * Math.max(video.duration - 0.04, 0);
+
+    setScrubbingActive(true);
+    if (indicator) {
+      indicator.style.opacity = '1';
+      indicator.style.transform = `scaleX(${ratio})`;
+    }
+    if (poster) poster.style.opacity = '0';
+    scheduleSeek(targetTime);
+  });
+
+  imageArea.addEventListener('mouseleave', resetPreview);
+  cardEl.addEventListener('mouseleave', resetPreview);
+  cardEl.addEventListener('pointerleave', resetPreview);
 }
 
 /**
@@ -632,7 +794,7 @@ function updateGridStyles() {
     targetGrid.classList.toggle('hide-titles', storyboardData?.gridConfig?.showTitle === false);
   });
 
-  // Video label visibility
+  // Video indicator visibility
   grids.forEach(targetGrid => {
     targetGrid.classList.toggle('hide-video-labels', storyboardData?.gridConfig?.showVideoLabels === false);
   });
@@ -703,8 +865,16 @@ function renderBenchGrid() {
  */
 function createCardElement(card, position, options = {}) {
   const isBench = options.isBench === true;
+  const videoCount = Number.isInteger(card.videoCount) ? card.videoCount : (card.hasVideos ? 1 : 0);
   const el = document.createElement('div');
   el.className = `card${isBench ? ' card--bench' : ''}`;
+  if (isVideoThumbnailPath(card.thumbnailPath)) {
+    el.classList.add('card--video-thumbnail');
+  }
+  if (videoCount > 0) {
+    el.classList.add('card--has-video');
+    el.title = `${videoCount} video${videoCount === 1 ? '' : 's'} in this shot`;
+  }
   el.dataset.id = card.id;
   el.dataset.position = position;
   el.dataset.placement = isBench ? BENCH_PLACEMENT : 'grid';
@@ -713,18 +883,12 @@ function createCardElement(card, position, options = {}) {
   }
 
   // Determine thumbnail
-  let thumbnailHtml = '';
-  if (card.thumbnailPath) {
-    thumbnailHtml = `<img class="card__thumbnail" src="${getAssetPath(card.thumbnailPath)}" alt="${card.title}" loading="lazy">`;
-  }
+  const thumbnailHtml = renderCardThumbnail(card);
 
   // Status label
   const statusLabel = card.status.replace('-', ' ');
   const positionLabel = isBench ? `B${position}` : position;
-  const videoCount = Number.isInteger(card.videoCount) ? card.videoCount : (card.hasVideos ? 1 : 0);
-  const videoLabelHtml = videoCount > 0
-    ? `<span class="card__video-label" title="${videoCount} video${videoCount === 1 ? '' : 's'} in this shot">Video</span>`
-    : '';
+  const titleLabel = card.title || 'Untitled';
   const actionButtonsHtml = shareMode ? '' : `
         <button class="card__action-btn ${isBench ? 'card__action-btn--restore' : 'card__action-btn--bench'}" title="${isBench ? 'Restore to grid' : 'Move to bench'}" data-action="${isBench ? 'restore-from-bench' : 'move-to-bench'}">
           <i data-lucide="${isBench ? 'undo-2' : 'archive'}"></i>
@@ -738,7 +902,6 @@ function createCardElement(card, position, options = {}) {
   el.innerHTML = `
     <div class="card__image-area">
       ${thumbnailHtml}
-      ${videoLabelHtml}
       <span class="card__status card__status--${card.status}" data-action="cycle-status" title="Click to change status">
         ${statusLabel}
       </span>
@@ -748,13 +911,15 @@ function createCardElement(card, position, options = {}) {
     </div>
     <div class="card__caption">
       <span class="card__position">${positionLabel}</span>
-      <span class="card__title">${card.title}</span>
+      <span class="card__title">${escapeHtml(titleLabel)}</span>
     </div>
     ${shareMode || isBench ? '' : `
       <span class="card__insert-zone" data-action="insert-after" title="Insert shot after"></span>
       <button class="card__insert-after" data-action="insert-after" tabindex="-1" title="Insert shot after">+</button>
     `}
   `;
+
+  setupVideoThumbnailScrub(el);
 
   // Enable drag and drop upload
   API.setDragDropHandlers(el, card.id, 'shots', async (id) => {
@@ -2156,9 +2321,9 @@ async function handleTitleChange() {
 }
 
 /**
- * Handle video label visibility toggle
+ * Handle video indicator visibility toggle
  */
-async function handleVideoLabelChange() {
+async function handleVideoIndicatorChange() {
   storyboardData.gridConfig.showVideoLabels = videoLabelToggle.checked;
   [grid, benchGrid].filter(Boolean).forEach(targetGrid => {
     targetGrid.classList.toggle('hide-video-labels', !videoLabelToggle.checked);
@@ -2314,9 +2479,9 @@ function bindEvents() {
     titleToggle.addEventListener('change', handleTitleChange);
   }
 
-  // Video label visibility toggle
+  // Video indicator visibility toggle
   if (videoLabelToggle) {
-    videoLabelToggle.addEventListener('change', handleVideoLabelChange);
+    videoLabelToggle.addEventListener('change', handleVideoIndicatorChange);
   }
 
   // Visibility toggles

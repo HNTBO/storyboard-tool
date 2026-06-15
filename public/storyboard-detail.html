@@ -42,7 +42,7 @@
           <div class="version-bar version-bar--inline" id="version-bar">
             <div class="version-bar__versions" id="version-buttons"></div>
             <div class="version-bar__actions">
-              <button class="version-btn version-btn--panel" id="open-prompt-panel-btn" title="View prompts">
+              <button class="version-btn version-btn--panel" id="open-prompt-panel-btn" title="View prompts (Alt+S)">
                 <i data-lucide="panel-right-open"></i>
                 <span>Prompts</span>
               </button>
@@ -86,13 +86,14 @@
   <!-- Prompt Side Panel -->
   <div id="prompt-panel-backdrop" class="side-panel-backdrop" hidden></div>
   <aside id="prompt-panel" class="prompt-panel" aria-hidden="true" aria-labelledby="prompt-panel-title">
+    <div id="prompt-panel-resize-handle" class="prompt-panel__resize-handle" role="separator" aria-orientation="vertical" aria-label="Resize prompt panel" tabindex="0"></div>
     <div class="prompt-panel__header">
       <div class="prompt-panel__heading">
         <span class="prompt-panel__eyebrow">Prompts</span>
         <h2 id="prompt-panel-title">Image Prompt</h2>
         <span id="prompt-panel-version" class="prompt-panel__version">No version</span>
       </div>
-      <button class="prompt-panel__close" id="close-prompt-panel" title="Close prompts" aria-label="Close prompts">
+      <button class="prompt-panel__close" id="close-prompt-panel" title="Close prompts (Alt+S)" aria-label="Close prompts">
         <i data-lucide="panel-right-close"></i>
       </button>
     </div>
@@ -244,9 +245,9 @@
             <div class="settings-group">
               <label class="settings-toggle">
                 <input type="checkbox" id="storyboard-video-label-toggle" checked>
-                <span>Show video label</span>
+                <span>Show video indicator</span>
               </label>
-              <p class="settings-hint">Show a small Video label on shots that contain one or more videos.</p>
+              <p class="settings-hint">Show a gold stroke on shots that contain one or more videos.</p>
             </div>
           </div>
         </main>

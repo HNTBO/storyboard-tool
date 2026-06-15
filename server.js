@@ -4,6 +4,10 @@ const fs = require('fs').promises;
 const fsSync = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+
+const execFileAsync = promisify(execFile);
 
 // ============ FILE WRITE LOCKS ============
 // Prevents concurrent writes to the same JSON file which can cause corruption
@@ -1254,6 +1258,12 @@ const upload = multer({
 
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
 const VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov'];
+const VIDEO_THUMBNAIL_SAMPLE_WIDTH = 160;
+const VIDEO_THUMBNAIL_SAMPLE_HEIGHT = 90;
+const VIDEO_THUMBNAIL_SAMPLE_COUNT = 16;
+const VIDEO_THUMBNAIL_SKIP_RATIO = 0.08;
+const FFMPEG_BIN = process.env.FFMPEG_PATH || 'ffmpeg';
+const FFPROBE_BIN = process.env.FFPROBE_PATH || 'ffprobe';
 
 // Default storyboard data
 const DEFAULT_STORYBOARD = {
@@ -2257,7 +2267,8 @@ async function migrateAllShotsToVersioned() {
       for (const card of storyboard.cards) {
         if (card.thumbnailPath) {
           // Transform: shots/folder/images/file.png -> shots/folder/v01/images/file.png
-          const match = card.thumbnailPath.match(/^(shots\/[^/]+)\/(images\/[^/]+)$/);
+          // Also supports video thumbnails: shots/folder/videos/file.mp4 -> shots/folder/v01/videos/file.mp4
+          const match = card.thumbnailPath.match(/^(shots\/[^/]+)\/((?:images|videos)\/[^/]+)$/);
           if (match) {
             card.thumbnailPath = `${match[1]}/v01/${match[2]}`;
             pathsUpdated++;
@@ -2501,30 +2512,35 @@ async function syncFoldersWithStoryboard(storyboardData) {
       if (card.thumbnailPath && card.folderName && card.thumbnailPath.startsWith('shots/')) {
         // Handle both versioned and legacy path structures:
         // - Versioned: shots/OLD_FOLDER/v01/images/FILE -> shots/NEW_FOLDER/v01/images/FILE
+        // - Versioned: shots/OLD_FOLDER/v01/videos/FILE -> shots/NEW_FOLDER/v01/videos/FILE
         // - Legacy: shots/OLD_FOLDER/images/FILE -> shots/NEW_FOLDER/images/FILE
+        // - Legacy: shots/OLD_FOLDER/videos/FILE -> shots/NEW_FOLDER/videos/FILE
         
-        // Try versioned pattern first: shots/FOLDER/VERSION/images/FILE
-        const versionedMatch = card.thumbnailPath.match(/shots\/[^/]+\/(v\d{2})\/images\/(.+)$/);
+        // Try versioned pattern first: shots/FOLDER/VERSION/images|videos/FILE
+        const versionedMatch = card.thumbnailPath.match(/shots\/[^/]+\/(v\d{2})\/(images|videos)\/(.+)$/);
         if (versionedMatch) {
           const version = versionedMatch[1];
-          const fileName = versionedMatch[2];
-          card.thumbnailPath = `shots/${card.folderName}/${version}/images/${fileName}`;
+          const mediaDir = versionedMatch[2];
+          const fileName = versionedMatch[3];
+          card.thumbnailPath = `shots/${card.folderName}/${version}/${mediaDir}/${fileName}`;
         } else {
-          // Try legacy pattern: shots/FOLDER/images/FILE
-          const legacyMatch = card.thumbnailPath.match(/shots\/[^/]+\/images\/(.+)$/);
+          // Try legacy pattern: shots/FOLDER/images|videos/FILE
+          const legacyMatch = card.thumbnailPath.match(/shots\/[^/]+\/(images|videos)\/(.+)$/);
           if (legacyMatch) {
-            const fileName = legacyMatch[1];
-            card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+            const mediaDir = legacyMatch[1];
+            const fileName = legacyMatch[2];
+            card.thumbnailPath = `shots/${card.folderName}/${mediaDir}/${fileName}`;
           } else {
             // Fallback for non-standard paths - keep the file path suffix
             const parts = card.thumbnailPath.split('/');
             const fileName = parts[parts.length - 1];
+            const mediaDir = parts.includes('videos') ? 'videos' : 'images';
             // Check if there's a version in the path
             const versionPart = parts.find(p => /^v\d{2}$/.test(p));
             if (versionPart) {
-              card.thumbnailPath = `shots/${card.folderName}/${versionPart}/images/${fileName}`;
+              card.thumbnailPath = `shots/${card.folderName}/${versionPart}/${mediaDir}/${fileName}`;
             } else {
-              card.thumbnailPath = `shots/${card.folderName}/images/${fileName}`;
+              card.thumbnailPath = `shots/${card.folderName}/${mediaDir}/${fileName}`;
             }
           }
         }
@@ -3236,6 +3252,237 @@ function resolveProjectRelativePath(relativePath) {
   return { normalized, absolutePath };
 }
 
+function isVideoMediaPath(relativePath) {
+  const ext = path.extname(String(relativePath || '')).toLowerCase();
+  return VIDEO_EXTENSIONS.includes(ext);
+}
+
+function parseNumericDuration(value) {
+  const duration = Number(value);
+  return Number.isFinite(duration) && duration > 0 ? duration : null;
+}
+
+async function getVideoDuration(videoPath) {
+  const { stdout } = await execFileAsync(
+    FFPROBE_BIN,
+    [
+      '-v', 'error',
+      '-show_entries', 'format=duration',
+      '-of', 'json',
+      videoPath
+    ],
+    { encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024 }
+  );
+
+  const data = JSON.parse(stdout || '{}');
+  return parseNumericDuration(data?.format?.duration);
+}
+
+function getVideoThumbnailCandidateTimes(duration) {
+  if (!Number.isFinite(duration) || duration <= 0) return [];
+
+  let start = duration * VIDEO_THUMBNAIL_SKIP_RATIO;
+  let end = duration * (1 - VIDEO_THUMBNAIL_SKIP_RATIO);
+
+  if (duration < 2 || end <= start) {
+    start = duration * 0.25;
+    end = duration * 0.75;
+  }
+
+  const count = Math.max(4, Math.min(VIDEO_THUMBNAIL_SAMPLE_COUNT, Math.floor(duration * 2) || 4));
+  const range = Math.max(end - start, 0.01);
+
+  return Array.from({ length: count }, (_, index) => {
+    const ratio = (index + 0.5) / count;
+    return Number((start + range * ratio).toFixed(3));
+  });
+}
+
+async function extractVideoSampleFrame(videoPath, time) {
+  const frameSize = VIDEO_THUMBNAIL_SAMPLE_WIDTH * VIDEO_THUMBNAIL_SAMPLE_HEIGHT * 3;
+  const { stdout } = await execFileAsync(
+    FFMPEG_BIN,
+    [
+      '-hide_banner',
+      '-loglevel', 'error',
+      '-ss', String(time),
+      '-i', videoPath,
+      '-frames:v', '1',
+      '-vf', `scale=${VIDEO_THUMBNAIL_SAMPLE_WIDTH}:${VIDEO_THUMBNAIL_SAMPLE_HEIGHT}:flags=fast_bilinear,format=rgb24`,
+      '-f', 'rawvideo',
+      'pipe:1'
+    ],
+    { encoding: 'buffer', timeout: 15000, maxBuffer: frameSize + 1024 }
+  );
+
+  if (!Buffer.isBuffer(stdout) || stdout.length < frameSize) {
+    throw new Error('Unable to decode video frame');
+  }
+
+  return stdout.subarray(0, frameSize);
+}
+
+function scoreVideoFrame(frame) {
+  const pixelCount = VIDEO_THUMBNAIL_SAMPLE_WIDTH * VIDEO_THUMBNAIL_SAMPLE_HEIGHT;
+  const luma = new Float32Array(pixelCount);
+  let sum = 0;
+  let darkPixels = 0;
+  let brightPixels = 0;
+
+  for (let i = 0, p = 0; i < frame.length; i += 3, p++) {
+    const value = 0.2126 * frame[i] + 0.7152 * frame[i + 1] + 0.0722 * frame[i + 2];
+    luma[p] = value;
+    sum += value;
+    if (value < 18) darkPixels++;
+    if (value > 238) brightPixels++;
+  }
+
+  const mean = sum / pixelCount;
+  let variance = 0;
+  let detail = 0;
+
+  for (let y = 0; y < VIDEO_THUMBNAIL_SAMPLE_HEIGHT; y++) {
+    for (let x = 0; x < VIDEO_THUMBNAIL_SAMPLE_WIDTH; x++) {
+      const index = y * VIDEO_THUMBNAIL_SAMPLE_WIDTH + x;
+      const value = luma[index];
+      const delta = value - mean;
+      variance += delta * delta;
+
+      if (x > 0) detail += Math.abs(value - luma[index - 1]);
+      if (y > 0) detail += Math.abs(value - luma[index - VIDEO_THUMBNAIL_SAMPLE_WIDTH]);
+    }
+  }
+
+  const contrast = Math.sqrt(variance / pixelCount);
+  const detailScore = detail / (pixelCount * 2);
+  const darkRatio = darkPixels / pixelCount;
+  const brightRatio = brightPixels / pixelCount;
+  const balancedBrightness = Math.max(0, 100 - Math.abs(mean - 118) * 0.85);
+  const exposurePenalty = Math.max(0, darkRatio - 0.32) * 140 + Math.max(0, brightRatio - 0.32) * 120;
+  const rejectionPenalty = (mean < 20 || mean > 235 || contrast < 8) ? 100 : 0;
+  const score = contrast * 1.35 + detailScore * 1.8 + balancedBrightness * 0.35 - exposurePenalty - rejectionPenalty;
+
+  return {
+    score,
+    mean,
+    contrast,
+    detail: detailScore,
+    darkRatio,
+    brightRatio
+  };
+}
+
+function getVideoThumbnailCachePaths(relativePath, absolutePath) {
+  const stat = fsSync.statSync(absolutePath);
+  const key = crypto
+    .createHash('sha1')
+    .update(`${relativePath}|${stat.size}|${stat.mtimeMs}`)
+    .digest('hex')
+    .slice(0, 12);
+  const cacheDir = path.join(getAssetsDir(), 'thumbnails', key);
+
+  return {
+    key,
+    cacheDir,
+    posterAbsolutePath: path.join(cacheDir, 'poster.jpg'),
+    metadataAbsolutePath: path.join(cacheDir, 'poster.json'),
+    posterRelativePath: `assets/thumbnails/${key}/poster.jpg`
+  };
+}
+
+async function extractVideoPosterFrame(videoPath, time, outputPath) {
+  await fs.mkdir(path.dirname(outputPath), { recursive: true });
+  await execFileAsync(
+    FFMPEG_BIN,
+    [
+      '-hide_banner',
+      '-loglevel', 'error',
+      '-y',
+      '-ss', String(time),
+      '-i', videoPath,
+      '-frames:v', '1',
+      '-vf', 'scale=960:-2',
+      '-q:v', '3',
+      outputPath
+    ],
+    { timeout: 20000, maxBuffer: 1024 * 1024 }
+  );
+}
+
+async function readCachedVideoPoster(cachePaths) {
+  try {
+    await fs.access(cachePaths.posterAbsolutePath);
+    const metadata = JSON.parse(await fs.readFile(cachePaths.metadataAbsolutePath, 'utf8'));
+
+    if (metadata?.posterPath === cachePaths.posterRelativePath && Number.isFinite(Number(metadata?.time))) {
+      return {
+        posterPath: metadata.posterPath,
+        time: Number(metadata.time),
+        score: Number(metadata.score) || 0,
+        sampledFrames: Number(metadata.sampledFrames) || 0,
+        cached: true,
+        method: metadata.method || 'heuristic'
+      };
+    }
+  } catch { }
+
+  return null;
+}
+
+async function autoSelectVideoPoster(relativePath) {
+  const resolved = resolveProjectRelativePath(relativePath);
+
+  if (!resolved || !isVideoMediaPath(resolved.normalized)) {
+    throw new Error('Thumbnail path is not a supported video');
+  }
+
+  await fs.access(resolved.absolutePath);
+
+  const cachePaths = getVideoThumbnailCachePaths(resolved.normalized, resolved.absolutePath);
+  const cachedPoster = await readCachedVideoPoster(cachePaths);
+  if (cachedPoster) return cachedPoster;
+
+  const duration = await getVideoDuration(resolved.absolutePath);
+  if (!duration) {
+    throw new Error('Unable to read video duration');
+  }
+
+  const times = getVideoThumbnailCandidateTimes(duration);
+  const candidates = [];
+
+  for (const time of times) {
+    try {
+      const frame = await extractVideoSampleFrame(resolved.absolutePath, time);
+      candidates.push({ time, ...scoreVideoFrame(frame) });
+    } catch (err) {
+      console.warn(`[Thumbnail] Failed to sample frame at ${time}s: ${err.message}`);
+    }
+  }
+
+  if (candidates.length === 0) {
+    throw new Error('Unable to sample video frames');
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+
+  await extractVideoPosterFrame(resolved.absolutePath, best.time, cachePaths.posterAbsolutePath);
+
+  const result = {
+    posterPath: cachePaths.posterRelativePath,
+    time: best.time,
+    score: best.score,
+    sampledFrames: candidates.length,
+    duration,
+    method: 'heuristic',
+    cached: false,
+    createdAt: new Date().toISOString()
+  };
+
+  await fs.writeFile(cachePaths.metadataAbsolutePath, JSON.stringify(result, null, 2));
+  return result;
+}
+
 function csvEscape(value) {
   if (value === null || value === undefined) return '';
   const stringValue = String(value);
@@ -3859,6 +4106,17 @@ app.delete('/api/shots/:id/versions/:version/media/:type', async (req, res) => {
     const shotDir = getFolderPath(card);
     const versionDir = path.join(shotDir, version);
     const filename = path.basename(filePath);
+    const clearThumbnailIfSelected = async () => {
+      if (card.thumbnailPath !== filePath) return false;
+
+      card.thumbnailPath = null;
+      card.thumbnailPosterPath = null;
+      card.thumbnailTime = null;
+      card.thumbnailAnalysis = null;
+      card.updatedAt = new Date().toISOString();
+      await writeStoryboard(storyboard);
+      return true;
+    };
 
     if (filePath.startsWith(`assets/${mediaType}/`)) {
       const parts = filePath.split('/');
@@ -3869,8 +4127,9 @@ app.delete('/api/shots/:id/versions/:version/media/:type', async (req, res) => {
       }
 
       await unlinkMediaFromVersion(versionDir, mediaType, assetId);
+      const thumbnailCleared = await clearThumbnailIfSelected();
       console.log(`  Unlinked ${type} asset: ${assetId} from ${card.title} ${version}`);
-      return res.json({ success: true, path: filePath, deletedFromDisk: false });
+      return res.json({ success: true, path: filePath, deletedFromDisk: false, thumbnailCleared });
     }
 
     const fullPath = path.join(shotDir, version, mediaType, filename);
@@ -3879,8 +4138,9 @@ app.delete('/api/shots/:id/versions/:version/media/:type', async (req, res) => {
     try {
       await fs.unlink(fullPath);
       await unlinkMediaFromVersion(versionDir, mediaType, filename);
+      const thumbnailCleared = await clearThumbnailIfSelected();
       console.log(`  Deleted ${type}: ${filename} from ${card.title} ${version}`);
-      res.json({ success: true, path: filePath });
+      res.json({ success: true, path: filePath, thumbnailCleared });
     } catch (err) {
       if (err.code === 'ENOENT') {
         return res.status(404).json({ error: 'File not found' });
@@ -4117,10 +4377,44 @@ app.put('/api/shots/:id/thumbnail', async (req, res) => {
     }
 
     card.thumbnailPath = thumbnailPath;
+    card.thumbnailPosterPath = null;
+    card.thumbnailTime = null;
+    card.thumbnailAnalysis = null;
+
+    let thumbnailAnalysis = null;
+
+    if (thumbnailPath && isVideoMediaPath(thumbnailPath)) {
+      try {
+        thumbnailAnalysis = await autoSelectVideoPoster(thumbnailPath);
+        card.thumbnailPosterPath = thumbnailAnalysis.posterPath;
+        card.thumbnailTime = thumbnailAnalysis.time;
+        card.thumbnailAnalysis = {
+          method: thumbnailAnalysis.method,
+          score: thumbnailAnalysis.score,
+          sampledFrames: thumbnailAnalysis.sampledFrames,
+          duration: thumbnailAnalysis.duration,
+          cached: thumbnailAnalysis.cached,
+          updatedAt: new Date().toISOString()
+        };
+      } catch (analysisErr) {
+        console.warn(`[Thumbnail] Smart poster selection failed for ${thumbnailPath}: ${analysisErr.message}`);
+        thumbnailAnalysis = {
+          success: false,
+          error: analysisErr.message
+        };
+      }
+    }
+
     card.updatedAt = new Date().toISOString();
     await writeStoryboard(storyboard);
 
-    res.json({ success: true });
+    res.json({
+      success: true,
+      thumbnailPath: card.thumbnailPath,
+      thumbnailPosterPath: card.thumbnailPosterPath,
+      thumbnailTime: card.thumbnailTime,
+      thumbnailAnalysis
+    });
   } catch (err) {
     console.error('Error setting thumbnail:', err);
     res.status(500).json({ error: 'Failed to set thumbnail' });

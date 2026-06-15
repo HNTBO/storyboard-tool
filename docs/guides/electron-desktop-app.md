@@ -220,6 +220,12 @@ The Electron app adjusts paths automatically:
 2. Try running `npm start` first to verify server works
 3. Check console output for errors
 
+### Development port cleanup
+
+`npm run dev` and `npm run electron:dev` run a dev-only preflight that frees the configured Storyboard Tool port when it is held by a stale Storyboard Tool process. This is a developer convenience for local crashes/restarts and should not be treated as packaged-app behavior.
+
+Packaged builds do not run the cleanup by default. To opt in for a local experiment, set `STORYBOARD_CLEAR_PORTS_ON_START=true`. To disable it during development, set `STORYBOARD_DISABLE_PORT_CLEANUP=true`.
+
 ### "Server process exited unexpectedly"
 
 The Express server crashed. Run in dev mode to see error:

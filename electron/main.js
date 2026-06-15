@@ -11,6 +11,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
+const { clearStoryboardPorts, normalizePorts } = require('./port-cleanup');
 
 const APP_DISPLAY_NAME = 'Storyboard Tool';
 const LEGACY_USER_DATA_NAME = 'castlevania-storyboard';
@@ -26,6 +27,33 @@ let intentionalServerStop = false;
 
 const SERVER_PORT = process.env.PORT || 3765;
 const isDev = process.env.NODE_ENV === 'development';
+
+function shouldClearStoryboardPortsOnStart() {
+  if (process.env.STORYBOARD_CLEAR_PORTS_ON_START === 'true') return true;
+  if (process.env.STORYBOARD_DISABLE_PORT_CLEANUP === 'true') return false;
+  return isDev;
+}
+
+function getStoryboardPortsToClear() {
+  const configuredPorts = process.env.STORYBOARD_CLEAR_PORTS || String(SERVER_PORT);
+  return normalizePorts(String(configuredPorts).split(',').map(port => port.trim()));
+}
+
+async function clearStoryboardPortsForDevLaunch() {
+  if (!shouldClearStoryboardPortsOnStart()) {
+    return;
+  }
+
+  try {
+    await clearStoryboardPorts({
+      ports: getStoryboardPortsToClear(),
+      skipPids: serverProcess?.pid ? [serverProcess.pid] : [],
+      logger: console
+    });
+  } catch (err) {
+    console.warn('[Port cleanup] Unable to inspect Storyboard Tool port:', err.message);
+  }
+}
 
 const DEFAULT_STORYBOARD = {
   version: 1,
@@ -448,17 +476,18 @@ function createProjectFiles(projectDir, initialSlots = 50) {
   fs.writeFileSync(path.join(projectDir, 'shares.json'), JSON.stringify({ shares: [] }, null, 2));
 }
 
-function startServer() {
+async function startServer() {
+  const serverPath = getServerPath();
+  const projectsDir = getProjectsDir();
+  const activeProject = getActiveProjectName();
+
+  if (!projectsDir || !activeProject) {
+    throw new Error('No Storyboard Tool project is selected.');
+  }
+
+  await clearStoryboardPortsForDevLaunch();
+
   return new Promise((resolve, reject) => {
-    const serverPath = getServerPath();
-    const projectsDir = getProjectsDir();
-    const activeProject = getActiveProjectName();
-
-    if (!projectsDir || !activeProject) {
-      reject(new Error('No Storyboard Tool project is selected.'));
-      return;
-    }
-
     console.log('[Electron] Starting server...');
     console.log('[Electron] Server path:', serverPath);
     console.log('[Electron] Projects dir:', projectsDir);

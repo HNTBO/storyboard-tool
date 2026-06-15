@@ -5,8 +5,10 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "node -r dotenv/config server.js",
+    "predev": "node scripts/clear-storyboard-port.js",
     "dev": "node -r dotenv/config --watch server.js",
-    "stop": "taskkill /F /IM node.exe /T",
+    "preelectron:dev": "node scripts/clear-storyboard-port.js",
+    "stop": "node scripts/clear-storyboard-port.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm test",
