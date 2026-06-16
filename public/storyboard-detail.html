@@ -93,9 +93,14 @@
         <h2 id="prompt-panel-title">Image Prompt</h2>
         <span id="prompt-panel-version" class="prompt-panel__version">No version</span>
       </div>
-      <button class="prompt-panel__close" id="close-prompt-panel" title="Close prompts (Alt+S)" aria-label="Close prompts">
-        <i data-lucide="panel-right-close"></i>
-      </button>
+      <div class="prompt-panel__actions">
+        <button class="prompt-panel__refresh" id="refresh-prompt-panel" title="Refresh shot (Ctrl+R)" aria-label="Refresh shot">
+          <i data-lucide="refresh-cw"></i>
+        </button>
+        <button class="prompt-panel__close" id="close-prompt-panel" title="Close prompts (Alt+S)" aria-label="Close prompts">
+          <i data-lucide="panel-right-close"></i>
+        </button>
+      </div>
     </div>
     <div class="prompt-panel__tabs" role="tablist" aria-label="Prompt type">
       <button class="prompt-panel__tab prompt-panel__tab--active" id="prompt-tab-image" type="button" role="tab" aria-selected="true" data-prompt-tab="image">Image</button>

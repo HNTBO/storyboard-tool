@@ -13,7 +13,7 @@ let deleteTarget = null; // {type: 'image'|'video'|'version', path?, version?}
 
 const STATUS_CYCLE = ['draft', 'in-progress', 'approved'];
 const PROMPT_PANEL_STORAGE_KEY = 'storyboardPromptPanelWidth';
-const PROMPT_PANEL_DEFAULT_WIDTH = 460;
+const PROMPT_PANEL_DEFAULT_WIDTH = 820;
 const PROMPT_PANEL_MIN_WIDTH = 340;
 const PROMPT_PANEL_MAX_WIDTH = 820;
 const PROMPT_PANEL_COMPACT_WIDTH = 860;
@@ -45,6 +45,7 @@ const promptPanel = document.getElementById('prompt-panel');
 const promptPanelBackdrop = document.getElementById('prompt-panel-backdrop');
 const promptPanelResizeHandle = document.getElementById('prompt-panel-resize-handle');
 const closePromptPanelBtn = document.getElementById('close-prompt-panel');
+const refreshPromptPanelBtn = document.getElementById('refresh-prompt-panel');
 const promptPanelTitle = document.getElementById('prompt-panel-title');
 const promptPanelVersion = document.getElementById('prompt-panel-version');
 const promptPanelContent = document.getElementById('prompt-panel-content');
@@ -89,6 +90,49 @@ function getAssetPath(relativePath) {
   return `/${relativePath}`;
 }
 
+async function loadShotDetailData() {
+  if (shareToken) {
+    shotData = await API.getSharedShot(shareToken, shotId);
+    storyboardData = await API.getSharedStoryboard(shareToken);
+    backLink.href = `/share/${shareToken}`;
+    return;
+  }
+
+  // Ensure correct project is active before loading data.
+  const savedProject = localStorage.getItem('activeStoryboardProject');
+  if (savedProject) {
+    const { active } = await API.getProjects();
+    if (active !== savedProject) {
+      await API.switchProject(savedProject);
+    }
+  }
+
+  [shotData, storyboardData] = await Promise.all([
+    API.getShot(shotId),
+    API.getStoryboard()
+  ]);
+}
+
+function syncCurrentVersion(preferredVersion = currentVersion) {
+  if (!shotData.versions || shotData.versions.length === 0) {
+    currentVersion = null;
+    return;
+  }
+
+  const preferredExists = preferredVersion && shotData.versions.some(v => v.version === preferredVersion);
+  currentVersion = preferredExists
+    ? preferredVersion
+    : shotData.versions[shotData.versions.length - 1].version;
+}
+
+function renderDetailPage() {
+  applyVisibilitySettings();
+  renderHeader();
+  renderVersionSelector();
+  renderCurrentVersion();
+  setupNavigation();
+}
+
 async function init() {
   Toast.init();
   Loading.init();
@@ -104,44 +148,22 @@ async function init() {
     return;
   }
 
+  if (shareToken) {
+    document.body.classList.add('read-only-mode');
+    addReadOnlyBanner();
+  }
+
   try {
-    Loading.show();
+    Loading.show('Loading shot...');
 
-    if (shareToken) {
-      document.body.classList.add('read-only-mode');
-      addReadOnlyBanner();
-      shotData = await API.getSharedShot(shareToken, shotId);
-      storyboardData = await API.getSharedStoryboard(shareToken);
-      backLink.href = `/share/${shareToken}`;
-    } else {
-      // Ensure correct project is active before loading data
-      // This fixes the issue where uploads would fail for non-default projects
-      const savedProject = localStorage.getItem('activeStoryboardProject');
-      if (savedProject) {
-        const { active } = await API.getProjects();
-        if (active !== savedProject) {
-          await API.switchProject(savedProject);
-        }
-      }
-
-      [shotData, storyboardData] = await Promise.all([
-        API.getShot(shotId),
-        API.getStoryboard()
-      ]);
-    }
-
-    if (shotData.versions && shotData.versions.length > 0) {
-      currentVersion = shotData.versions[shotData.versions.length - 1].version;
-    }
-
-    // Apply visibility settings from storyboard config
-    applyVisibilitySettings();
-
-    renderHeader();
-    renderVersionSelector();
-    renderCurrentVersion();
-    setupNavigation();
+    await loadShotDetailData();
+    syncCurrentVersion();
+    renderDetailPage();
     bindEvents();
+
+    if (!shareToken) {
+      openPromptPanel(getDefaultPromptPanelType());
+    }
   } catch (err) {
     console.error('Failed to load shot:', err);
     Toast.error('Failed to load shot details');
@@ -691,6 +713,7 @@ let currentMediaInfoPath = null;
 let promptPanelType = 'image';
 let promptPanelRequestId = 0;
 let isPromptPanelResizing = false;
+let isRefreshingShot = false;
 let activeGalleryVideoReset = null;
 
 function getPromptTypeLabel(type) {
@@ -701,13 +724,18 @@ function isPromptPanelOpen() {
   return promptPanel?.classList.contains('active') || false;
 }
 
+function getViewportLayoutWidth() {
+  return document.documentElement?.clientWidth || window.innerWidth;
+}
+
 function isCompactPromptPanelLayout() {
-  return window.innerWidth <= PROMPT_PANEL_COMPACT_WIDTH;
+  return getViewportLayoutWidth() <= PROMPT_PANEL_COMPACT_WIDTH;
 }
 
 function getPromptPanelMaxWidth() {
-  if (isCompactPromptPanelLayout()) return window.innerWidth;
-  return Math.max(PROMPT_PANEL_MIN_WIDTH, Math.min(PROMPT_PANEL_MAX_WIDTH, Math.floor(window.innerWidth * 0.64)));
+  const layoutWidth = getViewportLayoutWidth();
+  if (isCompactPromptPanelLayout()) return layoutWidth;
+  return Math.max(PROMPT_PANEL_MIN_WIDTH, Math.min(PROMPT_PANEL_MAX_WIDTH, Math.floor(layoutWidth * 0.64)));
 }
 
 function clampPromptPanelWidth(width) {
@@ -729,7 +757,7 @@ function setPromptPanelWidth(width, persist = true) {
 
 function getStoredPromptPanelWidth() {
   const storedWidth = Number(localStorage.getItem(PROMPT_PANEL_STORAGE_KEY));
-  return Number.isFinite(storedWidth) && storedWidth > 0 ? storedWidth : PROMPT_PANEL_DEFAULT_WIDTH;
+  return Number.isFinite(storedWidth) && storedWidth > 0 ? storedWidth : getPromptPanelMaxWidth();
 }
 
 function syncPromptPanelBackdrop() {
@@ -764,7 +792,7 @@ function beginPromptPanelResize(e) {
 
 function resizePromptPanel(e) {
   if (!isPromptPanelResizing) return;
-  setPromptPanelWidth(window.innerWidth - e.clientX);
+  setPromptPanelWidth(getViewportLayoutWidth() - e.clientX);
 }
 
 function endPromptPanelResize() {
@@ -792,11 +820,20 @@ function handlePromptPanelResizeKey(e) {
 }
 
 function togglePromptPanel() {
+  if (shareToken) return;
+
   if (isPromptPanelOpen()) {
     closePromptPanel();
   } else {
     openPromptPanel(promptPanelType || 'image');
   }
+}
+
+function getDefaultPromptPanelType() {
+  const versionData = getCurrentVersionData();
+  if (versionData?.hasImagePrompt) return 'image';
+  if (versionData?.hasVideoPrompt) return 'video';
+  return promptPanelType || 'image';
 }
 
 function versionHasPrompt(versionData, type) {
@@ -866,9 +903,10 @@ async function loadPromptPanelContent(type = promptPanelType) {
 }
 
 function openPromptPanel(type = 'image') {
-  if (!promptPanel) return;
+  if (!promptPanel || shareToken) return;
 
   promptPanelType = type === 'video' ? 'video' : 'image';
+  setPromptPanelWidth(getStoredPromptPanelWidth(), false);
   document.body.classList.add('prompt-panel-open');
   promptPanel.classList.add('active');
   promptPanel.setAttribute('aria-hidden', 'false');
@@ -885,6 +923,44 @@ function closePromptPanel() {
   promptPanel.setAttribute('aria-hidden', 'true');
   currentPromptData = { type: null, blocks: [] };
   syncPromptPanelBackdrop();
+}
+
+function setPromptRefreshState(isRefreshing) {
+  if (!refreshPromptPanelBtn) return;
+
+  refreshPromptPanelBtn.classList.toggle('is-refreshing', isRefreshing);
+  refreshPromptPanelBtn.disabled = isRefreshing;
+  refreshPromptPanelBtn.setAttribute('aria-busy', isRefreshing ? 'true' : 'false');
+}
+
+async function refreshCurrentShot() {
+  if (isRefreshingShot || !shotId) return;
+
+  isRefreshingShot = true;
+  const preferredVersion = currentVersion;
+  setPromptRefreshState(true);
+
+  try {
+    Loading.show('Refreshing shot...');
+    await loadShotDetailData();
+    syncCurrentVersion(preferredVersion);
+    renderDetailPage();
+    Toast.success('Shot refreshed');
+  } catch (err) {
+    console.error('Failed to refresh shot:', err);
+    Toast.error(err.message || 'Failed to refresh shot');
+  } finally {
+    isRefreshingShot = false;
+    setPromptRefreshState(false);
+    Loading.hide();
+  }
+}
+
+function isRefreshShortcut(e) {
+  const key = e.key.toLowerCase();
+  const isSoftReload = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && key === 'r';
+  const isF5Reload = !e.ctrlKey && !e.metaKey && !e.altKey && key === 'f5';
+  return isSoftReload || isF5Reload;
 }
 
 function openMarkdownLightbox(blocks, title, type) {
@@ -905,7 +981,7 @@ function renderPromptBlocks(blocks) {
     return '<p class="prompt-empty">No prompts saved yet.</p>';
   }
 
-  return blocks.map(block => {
+  return blocks.map((block, index) => {
     const date = new Date(block.timestamp);
     const formattedDate = date.toLocaleString('en-US', {
       month: 'short',
@@ -914,16 +990,20 @@ function renderPromptBlocks(blocks) {
       hour: '2-digit',
       minute: '2-digit'
     });
+    const promptNumber = index + 1;
 
     return `
       <div class="prompt-block" data-block-id="${block.id}">
         <div class="prompt-block__header">
-          <span class="prompt-block__timestamp">${formattedDate}</span>
+          <div class="prompt-block__meta">
+            <span class="prompt-block__number" aria-label="Prompt ${promptNumber}">${promptNumber}</span>
+            <span class="prompt-block__timestamp">${formattedDate}</span>
+          </div>
           <div class="prompt-block__actions">
-            <button class="prompt-block__action prompt-block__copy" data-block-id="${block.id}" title="Copy this prompt" aria-label="Copy this prompt">
+            <button class="prompt-block__action prompt-block__copy" data-block-id="${block.id}" title="Copy prompt ${promptNumber}" aria-label="Copy prompt ${promptNumber}">
               <i data-lucide="copy"></i>
             </button>
-            <button class="prompt-block__action prompt-block__delete" data-block-id="${block.id}" title="Delete this prompt" aria-label="Delete this prompt">&times;</button>
+            <button class="prompt-block__action prompt-block__delete" data-block-id="${block.id}" title="Delete prompt ${promptNumber}" aria-label="Delete prompt ${promptNumber}">&times;</button>
           </div>
         </div>
         <div class="prompt-block__content">${escapeHtml(block.content)}</div>
@@ -1390,6 +1470,7 @@ function bindEvents() {
   previewVideoPromptBtn.addEventListener('click', () => previewPrompt('video'));
 
   closePromptPanelBtn?.addEventListener('click', closePromptPanel);
+  refreshPromptPanelBtn?.addEventListener('click', refreshCurrentShot);
   promptPanelBackdrop?.addEventListener('click', closePromptPanel);
   promptPanelTabs.forEach(tab => {
     tab.addEventListener('click', () => loadPromptPanelContent(tab.dataset.promptTab));
@@ -1487,6 +1568,12 @@ function bindEvents() {
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       togglePromptPanel();
+      return;
+    }
+
+    if (isRefreshShortcut(e)) {
+      e.preventDefault();
+      refreshCurrentShot();
       return;
     }
 

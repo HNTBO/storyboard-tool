@@ -1198,19 +1198,34 @@ const Toast = {
  */
 const Loading = {
   element: null,
+  messageElement: null,
 
   init() {
     this.element = document.getElementById('loading');
+    this.messageElement = this.element?.querySelector('.loading__message') || null;
+    if (this.element && !this.messageElement) {
+      this.messageElement = document.createElement('div');
+      this.messageElement.className = 'loading__message';
+      this.element.appendChild(this.messageElement);
+    }
   },
 
-  show() {
+  show(message = '') {
     if (!this.element) this.init();
+    if (this.messageElement) {
+      this.messageElement.textContent = message;
+      this.messageElement.hidden = !message;
+    }
     this.element.classList.add('active');
   },
 
   hide() {
     if (!this.element) this.init();
     this.element.classList.remove('active');
+    if (this.messageElement) {
+      this.messageElement.textContent = '';
+      this.messageElement.hidden = true;
+    }
   }
 };
 
