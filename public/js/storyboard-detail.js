@@ -981,6 +981,8 @@ function renderPromptBlocks(blocks) {
     return '<p class="prompt-empty">No prompts saved yet.</p>';
   }
 
+  const totalPrompts = blocks.length;
+
   return blocks.map((block, index) => {
     const date = new Date(block.timestamp);
     const formattedDate = date.toLocaleString('en-US', {
@@ -990,7 +992,7 @@ function renderPromptBlocks(blocks) {
       hour: '2-digit',
       minute: '2-digit'
     });
-    const promptNumber = index + 1;
+    const promptNumber = totalPrompts - index;
 
     return `
       <div class="prompt-block" data-block-id="${block.id}">
